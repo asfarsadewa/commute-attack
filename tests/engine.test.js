@@ -1,88 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CommuteEngine } from '../public/js/engine.js';
+import { RailSlideEngine } from '../public/js/engine.js';
 
-test('basic 2048-style slide and merge works on 4x5 vertical board', () => {
-  const eng = new CommuteEngine({ mode: 'endless', seed: 42, skipInit: true });
-  eng.grid[0][0] = eng._makeTile(2, 0, 0);
-  eng.grid[0][1] = eng._makeTile(2, 0, 1);
+test('toroidal wraparound row slide aligns 4-in-a-column and forges an Express Rail special core', () => {
+  const eng = new RailSlideEngine({ mode: 'express', seed: 42, tutorial: true });
+  // Preview sliding Row 2 right by 1 notch -> Cyan(0) wraps from col 0 to col 1 -> col 1 has 4 Cyans!
+  const prev = eng.previewSlide('row', 2, 1);
+  assert.equal(prev.valid, true);
+  assert.equal(prev.matchedCells.length, 4);
+  assert.ok(prev.specialsFormed.includes('beam-v'));
 
-  const res = eng.move('left');
-  assert.equal(res.moved, true);
-  assert.equal(eng.grid[0][0].value, 4);
-  assert.equal(res.slams.length, 0); // Distance was 1 cell, not a Kinetic Slam
+  const res = eng.commitSlide('row', 2, 1);
+  assert.equal(res.committed, true);
+  assert.ok(res.waves.length >= 1);
+  assert.equal(res.waves[0].spawnedSpecials.length, 1);
+  assert.equal(res.waves[0].spawnedSpecials[0].special || res.waves[0].spawnedSpecials[0].tile.special, 'beam-v');
+  assert.ok(eng.score > 0);
 });
 
-test('Kinetic Slam (>=2 cell travel) triggers Magnetic Resonance Chain cascade', () => {
-  const eng = new CommuteEngine({ mode: 'endless', seed: 99, skipInit: true });
-  // Place a 4 at top-right (0,3), a 4 at bottom-right (4,3), an 8 at bottom-left (4,0), and a 16 at top-left (0,0)
-  // Wait: swipe DOWN launches (0,3) across 4 cells into (4,3) -> 8 (SLAM!)
-  // That 8 pulls (4,0) across row 4 -> 16 (x2 CHAIN!)
-  // That 16 pulls (0,3) -> none, wait let's place a 16 at (2,3) blocked? No, (0,3) slid away so col 3 is clear!
-  // Let's put 16 at (1,3)? Wait (1,3) would slide down too if we swipe down.
-  // So put 16 at (4,1)?? Wait: (4,0) and (4,1) — (4,0) is blocked by (4,1).
-  // Put 8 at (4,1) and 16 at (4,0)!
-  // Swipe DOWN:
-  //   (0,3)=4 slides 4 cells -> merges with (4,3)=4 -> (4,3)=8 (SLAM!)
-  //   Pulse 1 from (4,3)=8 sees (4,1)=8 along row 4 -> pulls (4,1) into (4,3) -> 16 (x2 CHAIN!)
-  //   Pulse 2 from (4,3)=16 now has clear sight along row 4 to (4,0)=16 -> pulls (4,0) into (4,3) -> 32 (x3 EXPRESS CHAIN + FREE TURN!)
-  eng.grid[0][3] = eng._makeTile(4, 0, 3);
-  eng.grid[4][3] = eng._makeTile(4, 4, 3);
-  eng.grid[4][1] = eng._makeTile(8, 4, 1);
-  eng.grid[4][0] = eng._makeTile(16, 4, 0);
-
-  const preview = eng.previewMove('down');
-  assert.equal(preview.moved, true);
-  assert.equal(preview.maxChain, 3);
-  assert.equal(preview.freeTurn, true);
-
-  const res = eng.move('down');
-  assert.equal(res.moved, true);
-  assert.equal(res.slams.length, 1);
-  assert.equal(res.chains.length, 2);
-  assert.equal(res.maxChain, 3);
-  assert.equal(res.freeTurn, true);
-  assert.equal(res.spawned, null); // Free turn skips spawn!
-  assert.equal(eng.grid[4][3].value, 32);
-  assert.equal(eng.grid[4][1], null);
-  assert.equal(eng.grid[4][0], null);
+test('non-matching toroidal slide springs back cleanly with ZERO move cost', () => {
+  const eng = new RailSlideEngine({ mode: 'express', seed: 42, tutorial: true });
+  const beforeMoves = eng.movesLeft;
+  const res = eng.commitSlide('row', 0, 1); // no match
+  assert.equal(res.committed, false);
+  assert.equal(eng.movesLeft, beforeMoves);
 });
 
-test('Kinetic Slam shatters Signal Lock blockers on cardinal line of sight', () => {
-  const eng = new CommuteEngine({ mode: 'express', seed: 7, skipInit: true });
-  eng.grid[0][2] = eng._makeTile(2, 0, 2);
-  eng.grid[4][2] = eng._makeTile(2, 4, 2);
-  eng.grid[4][0] = eng._makeTile(0, 4, 0, 'lock');
+test('2x2 Junction Square forges a Hub core and Signal Locks block their rail but shatter on adjacent match', () => {
+  const eng = new RailSlideEngine({ mode: 'express', seed: 10, skipInit: true });
+  eng.stationIndex = 3; // Harbour Viaduct (Signal Lock station)
+  // Set up a 2x2 Amber square after sliding row 1 right by 1, with a Signal Lock right beside it
+  const layout = [
+    [2, 3, 2, 3, 2],
+    [1, 1, 2, 3, 0], // slide row 1 right by 1 -> (1,1)=1, (1,2)=1
+    [3, 1, 1, 0, 2], // (2,1)=1, (2,2)=1 -> forms 2x2 Amber square!
+    [0, 2, 3, 1, 3],
+    [2, 3, 0, 2, 0],
+  ];
+  eng.grid = layout.map((row) => row.map((c) => eng._makeTile(c)));
+  eng.grid[2][3] = eng._makeTile(-1, null, true); // Signal Lock adjacent to (2,2)
 
-  const res = eng.move('down');
-  assert.equal(res.slams.length, 1);
-  assert.equal(res.locksShattered.length, 1);
-  assert.equal(eng.grid[4][0], null);
-  assert.equal(eng.stationLocksShattered, 1);
+  assert.equal(eng.canSlideTrack('row', 2), false); // Lock bolts row 2!
+  assert.equal(eng.canSlideTrack('row', 1), true);  // Row 1 glides freely!
+
+  const res = eng.commitSlide('row', 1, 1);
+  assert.equal(res.committed, true);
+  assert.equal(res.waves[0].locksBroken.length, 1);
+  assert.equal(res.waves[0].spawnedSpecials[0].tile.special, 'hub');
+  assert.equal(eng.stationLocksBroken, 1);
 });
 
-test('Overdrive Express Clear and Mag-Swap work cleanly and serialize/deserialize preserves state', () => {
-  const eng = new CommuteEngine({ mode: 'express', seed: 123, skipInit: true });
-  eng.grid[0][0] = eng._makeTile(2, 0, 0);
-  eng.grid[0][1] = eng._makeTile(2, 0, 1);
-  eng.grid[4][3] = eng._makeTile(64, 4, 3);
-  eng.overdrive = 100;
-
-  const cleared = eng.activateExpressClear();
-  assert.equal(cleared.ok, true);
-  assert.equal(cleared.removed.length, 2);
-  assert.equal(eng.overdrive, 0);
-
-  eng.overdrive = 100;
-  eng.grid[0][0] = eng._makeTile(16, 0, 0);
-  const swapped = eng.activateMagSwap(0, 0, 4, 3);
-  assert.equal(swapped.ok, true);
-  assert.equal(eng.grid[0][0].value, 64);
-  assert.equal(eng.grid[4][3].value, 16);
-
-  const saved = eng.serialize();
-  const restored = CommuteEngine.deserialize(saved);
-  assert.equal(restored.grid[0][0].value, 64);
-  assert.equal(restored.grid[4][3].value, 16);
-  assert.equal(restored.score, eng.score);
+test('serialize and deserialize preserve RailSlideEngine state cleanly', () => {
+  const eng = new RailSlideEngine({ mode: 'daily', seed: 20261223 });
+  eng.score = 1420;
+  eng.overdrive = 85;
+  const restored = RailSlideEngine.deserialize(eng.serialize());
+  assert.equal(restored.score, 1420);
+  assert.equal(restored.overdrive, 85);
+  assert.equal(restored.mode, 'daily');
 });

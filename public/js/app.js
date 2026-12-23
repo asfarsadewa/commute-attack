@@ -1,10 +1,11 @@
-import { CommuteEngine, ROWS, COLS, getDailySeed } from './engine.js';
-import { ZONES, STATIONS, getTileStyle } from './stations.js';
+import { RailSlideEngine, getDailySeed, mod, GRID_SIZE } from './engine.js';
+import { ZONES, STATIONS } from './stations.js';
 import { CommuteAudio } from './audio.js';
+import { RailBoardRenderer } from './renderer.js';
 
-const SAVE_KEY = 'ca_save_v1';
-const STATS_KEY = 'ca_stats_v1';
-const TUTORIAL_DONE_KEY = 'ca_tutorial_done_v1';
+const SAVE_KEY = 'ca_railslide_save_v2';
+const STATS_KEY = 'ca_railslide_stats_v2';
+const TUTORIAL_DONE_KEY = 'ca_railslide_tut_v2';
 
 const el = (id) => document.getElementById(id);
 
@@ -13,33 +14,23 @@ const ui = {
   lineCode: el('lineCode'),
   stationCode: el('stationCode'),
   stationName: el('stationName'),
+  movesBox: el('movesBox'),
+  movesVal: el('movesVal'),
   scoreVal: el('scoreVal'),
-  bestVal: el('bestVal'),
-  objectiveStrip: el('objectiveStrip'),
   objectiveGoal: el('objectiveGoal'),
   objectiveCounter: el('objectiveCounter'),
   objectiveFill: el('objectiveFill'),
   arrivalBanner: el('arrivalBanner'),
   arrivalTitle: el('arrivalTitle'),
-  boardStage: el('boardStage'),
-  boardChassis: el('boardChassis'),
-  gridSlots: el('gridSlots'),
-  tileLayer: el('tileLayer'),
-  fxSvg: el('fxSvg'),
+  railCanvas: el('railCanvas'),
   chainToastLayer: el('chainToastLayer'),
-  swapBanner: el('swapBanner'),
-  swapHint: el('swapHint'),
-  swapCancelBtn: el('swapCancelBtn'),
-  tutorialPill: el('tutorialPill'),
-  tutArrow: el('tutArrow'),
-  tutText: el('tutText'),
+  guidedHint: el('guidedHint'),
   overdriveCard: el('overdriveCard'),
   odPct: el('odPct'),
   odBarFill: el('odBarFill'),
-  btnClear: el('btnClear'),
-  btnSwap: el('btnSwap'),
-  btnUndo: el('btnUndo'),
-  undoLabel: el('undoLabel'),
+  btnSurge: el('btnSurge'),
+  btnExtra: el('btnExtra'),
+  extraLabel: el('extraLabel'),
   btnAudio: el('btnAudio'),
   audioIcon: el('audioIcon'),
   audioLabel: el('audioLabel'),
@@ -50,7 +41,7 @@ const ui = {
   resumeMeta: el('resumeMeta'),
   btnStartExpress: el('btnStartExpress'),
   btnStartDaily: el('btnStartDaily'),
-  btnStartEndless: el('btnStartEndless'),
+  btnStartZen: el('btnStartZen'),
   dailyDateLabel: el('dailyDateLabel'),
   guideOverlay: el('guideOverlay'),
   btnCloseGuide: el('btnCloseGuide'),
@@ -60,10 +51,9 @@ const ui = {
   ticketTitle: el('ticketTitle'),
   ticketSub: el('ticketSub'),
   tScore: el('tScore'),
-  tPeak: el('tPeak'),
-  tChain: el('tChain'),
+  tCascade: el('tCascade'),
+  tCleared: el('tCleared'),
   tStations: el('tStations'),
-  btnKeepRiding: el('btnKeepRiding'),
   btnReplay: el('btnReplay'),
   btnShareTicket: el('btnShareTicket'),
   btnTicketMenu: el('btnTicketMenu'),
@@ -71,17 +61,16 @@ const ui = {
 
 const audio = new CommuteAudio();
 let engine = null;
+let renderer = null;
 let stats = loadStats();
-let isAnimating = false;
-let swapMode = false;
-let swapFirst = null;
+let isResolving = false;
 let arrivalTimer = null;
 
 function loadStats() {
   try {
-    return JSON.parse(localStorage.getItem(STATS_KEY)) || { bestScore: 0, bestChain: 1, dailyBest: {} };
+    return JSON.parse(localStorage.getItem(STATS_KEY)) || { bestScore: 0 };
   } catch {
-    return { bestScore: 0, bestChain: 1, dailyBest: {} };
+    return { bestScore: 0 };
   }
 }
 
@@ -93,40 +82,17 @@ function saveRun() {
   if (!engine) return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(engine.serialize()));
-  } catch {
-    // Ignore storage quota errors
-  }
+  } catch {}
 }
 
 function loadSavedRun() {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    return CommuteEngine.deserialize(JSON.parse(raw));
+    return RailSlideEngine.deserialize(JSON.parse(raw));
   } catch {
     return null;
   }
-}
-
-function buildSlots() {
-  ui.gridSlots.innerHTML = '';
-  for (let i = 0; i < ROWS * COLS; i++) {
-    const slot = document.createElement('div');
-    slot.className = 'grid-slot';
-    ui.gridSlots.appendChild(slot);
-  }
-}
-
-function cellToTransform(row, col) {
-  // Exact math matching CSS calc((100% - 24px)/4) and 8px gap
-  return `translate(calc(${col} * (100% + 8px)), calc(${row} * (100% + 8px)))`;
-}
-
-function cellCenterSvg(row, col) {
-  return {
-    x: col * 100 + 50,
-    y: row * 100 + 50,
-  };
 }
 
 function applyZoneTheme(zoneIdx) {
@@ -160,236 +126,48 @@ function renderHud() {
     saveStats();
   }
   ui.scoreVal.textContent = engine.score.toLocaleString();
-  ui.bestVal.textContent = stats.bestScore.toLocaleString();
+
+  if (engine.mode === 'zen') {
+    ui.movesVal.textContent = '∞';
+    ui.movesBox.classList.remove('moves-low');
+    ui.extraLabel.textContent = 'PRISM CORE';
+  } else {
+    ui.movesVal.textContent = String(engine.movesLeft);
+    ui.movesBox.classList.toggle('moves-low', engine.movesLeft <= 4);
+    ui.extraLabel.textContent = 'EXTRA MOVES';
+  }
 
   if (engine.mode === 'express') {
     const prog = engine.getStationProgress();
     const st = prog.station;
     ui.stationCode.textContent = `${st.code} · ${st.num}/${STATIONS.length}`;
     ui.stationName.textContent = st.name;
-    ui.objectiveGoal.textContent = engine.commuteComplete ? 'Grand Terminal Reached · Free Ride' : st.label;
-    ui.objectiveCounter.textContent = engine.commuteComplete
-      ? `PEAK ${engine.peakTile}`
-      : st.goalType === 'chain3'
-      ? `${prog.current}/1`
-      : `${prog.current} / ${prog.target}`;
-    ui.objectiveFill.style.width = `${Math.max(6, Math.round((engine.commuteComplete ? 1 : prog.ratio) * 100))}%`;
+    ui.objectiveGoal.textContent = st.label;
+    ui.objectiveCounter.textContent = `${prog.current.toLocaleString()} / ${prog.target.toLocaleString()}`;
+    ui.objectiveFill.style.width = `${Math.max(5, Math.round(prog.ratio * 100))}%`;
   } else if (engine.mode === 'daily') {
     ui.stationCode.textContent = `DAILY · ${getDailySeed()}`;
     ui.stationName.textContent = 'Daily Express';
-    ui.objectiveGoal.textContent = `Peak Core ${engine.peakTile} · Best Chain ×${engine.bestChain}`;
-    ui.objectiveCounter.textContent = `${engine.moves} moves`;
-    ui.objectiveFill.style.width = `${Math.min(100, Math.round((Math.log2(engine.peakTile) / 11) * 100))}%`;
+    ui.objectiveGoal.textContent = `Best Cascade ×${engine.bestCascade} · Best ${stats.bestScore.toLocaleString()}`;
+    ui.objectiveCounter.textContent = `${engine.totalCleared} cleared`;
+    ui.objectiveFill.style.width = `${Math.max(5, Math.round(((25 - engine.movesLeft) / 25) * 100))}%`;
   } else {
-    ui.stationCode.textContent = 'ENDLESS LINE';
+    ui.stationCode.textContent = 'ZEN COMMUTE';
     ui.stationName.textContent = ZONES[engine.zoneIndex].name;
-    ui.objectiveGoal.textContent = `Peak Core ${engine.peakTile} · Best Chain ×${engine.bestChain}`;
-    ui.objectiveCounter.textContent = `${engine.moves} moves`;
-    ui.objectiveFill.style.width = `${Math.min(100, Math.round((Math.log2(engine.peakTile) / 11) * 100))}%`;
+    ui.objectiveGoal.textContent = `Best Cascade ×${engine.bestCascade} · Best ${stats.bestScore.toLocaleString()}`;
+    ui.objectiveCounter.textContent = `${engine.totalCleared} cleared`;
+    ui.objectiveFill.style.width = `${Math.min(100, Math.max(8, Math.round((engine.score % 3000) / 30)))}%`;
   }
 
-  // Overdrive deck
   const od = Math.round(engine.overdrive);
   ui.odPct.textContent = `${od}%`;
   ui.odBarFill.style.width = `${od}%`;
-  const ready = od >= 100 && !engine.gameOver;
+  const ready = od >= 100 && !engine.gameOver && !isResolving;
   ui.overdriveCard.classList.toggle('ready', ready);
-  ui.btnClear.disabled = !ready;
-  ui.btnSwap.disabled = !ready;
+  ui.btnSurge.disabled = !ready;
+  ui.btnExtra.disabled = !ready;
 
-  // Undo button
-  ui.undoLabel.textContent = `Undo (${engine.undosLeft})`;
-  ui.btnUndo.disabled = engine.undosLeft <= 0 || engine.undoStack.length === 0 || isAnimating;
-
-  // Guided 2-move tutorial pill
-  if (engine.tutorialStep === 0) {
-    ui.tutorialPill.classList.remove('hidden');
-    ui.tutArrow.textContent = '→';
-    ui.tutText.textContent = 'Swipe RIGHT to fuse the 2s';
-  } else if (engine.tutorialStep === 1) {
-    ui.tutorialPill.classList.remove('hidden');
-    ui.tutArrow.textContent = '↓';
-    ui.tutText.textContent = 'Swipe DOWN for a Slam Chain ×2!';
-  } else {
-    ui.tutorialPill.classList.add('hidden');
-  }
-}
-
-function renderBoard(fx = {}) {
-  if (!engine) return;
-  const spawnedId = fx.spawnedId || null;
-  const mergeIds = new Set(fx.mergeIds || []);
-  const slamIds = new Set(fx.slamIds || []);
-
-  ui.tileLayer.innerHTML = '';
-  ui.tileLayer.classList.toggle('interactive', swapMode);
-
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      const tile = engine.grid[r][c];
-      if (!tile) continue;
-
-      const node = document.createElement('div');
-      node.className = 'tile';
-      node.style.transform = cellToTransform(r, c);
-      node.dataset.row = String(r);
-      node.dataset.col = String(c);
-
-      if (tile.type === 'lock') {
-        node.classList.add('tile-lock');
-        node.innerHTML = `<span class="tile-val">⛨</span><span class="tile-tier">LOCK</span>`;
-      } else {
-        const st = getTileStyle(tile.value);
-        node.style.background = st.bg;
-        node.style.color = st.fg;
-        node.style.setProperty('--tile-rim', st.rim);
-        if (tile.value >= 64) {
-          node.style.boxShadow = `0 5px 0 ${st.rim}, 0 0 18px ${st.glow}, inset 0 1px 0 rgba(255,255,255,0.55)`;
-        }
-        const digits = String(tile.value).length;
-        if (digits === 3) node.classList.add('digits-3');
-        if (digits >= 4) node.classList.add('digits-4');
-
-        const emblemHtml = st.emblem
-          ? `<div class="tile-emblem" style="background-image:url('${st.emblem}')"></div>`
-          : '';
-        node.innerHTML = `${emblemHtml}<span class="tile-val">${tile.value}</span><span class="tile-tier">${st.label}</span>`;
-      }
-
-      if (tile.id === spawnedId) node.classList.add('spawn-pop');
-      if (slamIds.has(tile.id)) node.classList.add('slam-pop');
-      else if (mergeIds.has(tile.id)) node.classList.add('merge-pop');
-
-      if (swapMode && swapFirst && swapFirst.r === r && swapFirst.c === c) {
-        node.classList.add('swap-selected');
-      }
-
-      if (swapMode) {
-        node.addEventListener('click', () => handleSwapTap(r, c));
-      }
-
-      ui.tileLayer.appendChild(node);
-    }
-  }
-}
-
-function clearSvgFx() {
-  ui.fxSvg.innerHTML = '';
-}
-
-function renderPreviewSightlines(dir) {
-  clearSvgFx();
-  if (!engine || isAnimating || swapMode) return;
-  const prev = engine.previewMove(dir);
-  if (!prev.moved) return;
-
-  // Draw glowing magnetic preview rays for any Slam Chain or Lock Shatter
-  const ns = 'http://www.w3.org/2000/svg';
-
-  for (const slam of prev.slams) {
-    const p = cellCenterSvg(slam.row, slam.col);
-    const ring = document.createElementNS(ns, 'circle');
-    ring.setAttribute('cx', p.x);
-    ring.setAttribute('cy', p.y);
-    ring.setAttribute('r', '34');
-    ring.setAttribute('fill', 'none');
-    ring.setAttribute('stroke', '#38bdf8');
-    ring.setAttribute('stroke-width', '3');
-    ring.setAttribute('stroke-dasharray', '6 5');
-    ring.setAttribute('opacity', '0.85');
-    ui.fxSvg.appendChild(ring);
-  }
-
-  for (const ch of prev.chains) {
-    const a = cellCenterSvg(ch.fromR, ch.fromC);
-    const b = cellCenterSvg(ch.toR, ch.toC);
-    const line = document.createElementNS(ns, 'line');
-    line.setAttribute('x1', a.x);
-    line.setAttribute('y1', a.y);
-    line.setAttribute('x2', b.x);
-    line.setAttribute('y2', b.y);
-    line.setAttribute('stroke', ch.step >= 3 ? '#f472b6' : '#38bdf8');
-    line.setAttribute('stroke-width', '5');
-    line.setAttribute('stroke-linecap', 'round');
-    line.setAttribute('stroke-dasharray', '10 7');
-    line.setAttribute('opacity', '0.92');
-    ui.fxSvg.appendChild(line);
-  }
-
-  for (const lk of prev.locksToBreak) {
-    const a = cellCenterSvg(lk.fromR, lk.fromC);
-    const b = cellCenterSvg(lk.row, lk.col);
-    const line = document.createElementNS(ns, 'line');
-    line.setAttribute('x1', a.x);
-    line.setAttribute('y1', a.y);
-    line.setAttribute('x2', b.x);
-    line.setAttribute('y2', b.y);
-    line.setAttribute('stroke', '#fbbf24');
-    line.setAttribute('stroke-width', '4');
-    line.setAttribute('stroke-dasharray', '6 6');
-    ui.fxSvg.appendChild(line);
-  }
-}
-
-function playImpactFx(result) {
-  clearSvgFx();
-  const ns = 'http://www.w3.org/2000/svg';
-
-  // Shockwave rings at Kinetic Slams
-  for (const slam of result.slams) {
-    const p = cellCenterSvg(slam.row, slam.col);
-    const ring = document.createElementNS(ns, 'circle');
-    ring.setAttribute('cx', p.x);
-    ring.setAttribute('cy', p.y);
-    ring.setAttribute('r', '18');
-    ring.setAttribute('fill', 'none');
-    ring.setAttribute('stroke', '#7dd3fc');
-    ring.setAttribute('stroke-width', '5');
-    ring.innerHTML = `
-      <animate attributeName="r" from="18" to="95" dur="0.36s" fill="freeze" />
-      <animate attributeName="opacity" from="0.95" to="0" dur="0.36s" fill="freeze" />
-    `;
-    ui.fxSvg.appendChild(ring);
-  }
-
-  // Magnetic tether beams on chain pulls
-  for (const ch of result.chains) {
-    const a = cellCenterSvg(ch.fromR, ch.fromC);
-    const b = cellCenterSvg(ch.toR, ch.toC);
-    const beam = document.createElementNS(ns, 'line');
-    beam.setAttribute('x1', a.x);
-    beam.setAttribute('y1', a.y);
-    beam.setAttribute('x2', b.x);
-    beam.setAttribute('y2', b.y);
-    beam.setAttribute('stroke', ch.step >= 3 ? '#f472b6' : '#38bdf8');
-    beam.setAttribute('stroke-width', '8');
-    beam.setAttribute('stroke-linecap', 'round');
-    beam.innerHTML = `
-      <animate attributeName="stroke-width" from="10" to="1" dur="0.38s" fill="freeze" />
-      <animate attributeName="opacity" from="1" to="0" dur="0.38s" fill="freeze" />
-    `;
-    ui.fxSvg.appendChild(beam);
-  }
-
-  // Signal Lock shatter sparks
-  for (const lk of result.locksShattered) {
-    const p = cellCenterSvg(lk.row, lk.col);
-    const burst = document.createElementNS(ns, 'circle');
-    burst.setAttribute('cx', p.x);
-    burst.setAttribute('cy', p.y);
-    burst.setAttribute('r', '14');
-    burst.setAttribute('fill', 'none');
-    burst.setAttribute('stroke', '#fbbf24');
-    burst.setAttribute('stroke-width', '7');
-    burst.setAttribute('stroke-dasharray', '9 9');
-    burst.innerHTML = `
-      <animate attributeName="r" from="14" to="76" dur="0.34s" fill="freeze" />
-      <animate attributeName="opacity" from="1" to="0" dur="0.34s" fill="freeze" />
-    `;
-    ui.fxSvg.appendChild(burst);
-  }
-
-  setTimeout(clearSvgFx, 420);
+  ui.guidedHint.classList.toggle('hidden', !engine.tutorialActive);
 }
 
 function showChainToast(text, mega = false) {
@@ -397,202 +175,265 @@ function showChainToast(text, mega = false) {
   pill.className = `chain-toast${mega ? ' mega' : ''}`;
   pill.textContent = text;
   ui.chainToastLayer.appendChild(pill);
-  setTimeout(() => pill.remove(), 1100);
+  setTimeout(() => pill.remove(), 1150);
 }
 
 function showStationBanner(nextStationName, isFinal = false) {
-  ui.arrivalTitle.textContent = isFinal ? 'Grand Terminal 2048 Reached!' : `Next Stop: ${nextStationName}`;
+  ui.arrivalTitle.textContent = isFinal ? 'Grand Terminal Reached!' : `Next Stop: ${nextStationName}`;
   ui.arrivalBanner.classList.add('show');
   if (arrivalTimer) clearTimeout(arrivalTimer);
-  arrivalTimer = setTimeout(() => {
-    ui.arrivalBanner.classList.remove('show');
-  }, 2000);
+  arrivalTimer = setTimeout(() => ui.arrivalBanner.classList.remove('show'), 2200);
 }
 
-function triggerShake(heavy = false) {
-  ui.boardChassis.classList.remove('shake-light', 'shake-heavy');
-  void ui.boardChassis.offsetWidth;
-  ui.boardChassis.classList.add(heavy ? 'shake-heavy' : 'shake-light');
-}
+// ==================== CONTINUOUS 1:1 TOROIDAL DRAG GESTURES ====================
 
-function executeSwipe(dir) {
-  if (!engine || isAnimating || swapMode || !ui.menuOverlay.classList.contains('hidden')) return;
-  audio.unlock();
-  clearSvgFx();
+let pointerState = null; // { id, startX, startY, lastX, lastY, lastTime, cell, axis, index, lastNotch, blocked }
 
-  const res = engine.move(dir);
-  if (!res.moved) {
-    if (res.tutorialHint) {
-      triggerShake(false);
-    }
-    return;
-  }
+function bindCanvasGestures() {
+  const canvas = ui.railCanvas;
 
-  if (engine.tutorialStep === -1) {
-    localStorage.setItem(TUTORIAL_DONE_KEY, '1');
-  }
-
-  isAnimating = true;
-
-  // Audio + Haptics orchestration
-  const maxDist = res.slides.reduce((m, s) => Math.max(m, s.distance), 1);
-  audio.playSlide(maxDist);
-
-  if (res.primaryMerges.length > 0) {
-    const topVal = Math.max(...res.primaryMerges.map((m) => m.value));
-    const tierIdx = Math.max(0, Math.log2(topVal) - 2);
-    const hasSlam = res.slams.length > 0;
-    audio.playMerge(tierIdx, hasSlam);
-    if (hasSlam) {
-      audio.vibrate(14);
-      triggerShake(res.maxChain >= 3);
-    }
-  }
-
-  if (res.locksShattered.length > 0) {
-    setTimeout(() => {
-      audio.playLockShatter();
-      audio.vibrate([12, 24, 18]);
-      showChainToast(`SIGNAL LOCK SHATTERED! +${res.locksShattered.length * 150}`, false);
-    }, 80);
-  }
-
-  // Staggered chain sounds & callouts
-  res.chains.forEach((ch, idx) => {
-    setTimeout(() => {
-      audio.playChainStep(ch.step);
-      audio.vibrate(ch.step >= 3 ? [18, 20, 26] : 16);
-    }, 105 * (idx + 1));
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!engine || isResolving || engine.gameOver || !ui.menuOverlay.classList.contains('hidden')) return;
+    audio.unlock();
+    const cell = renderer.pointToCell(e.clientX, e.clientY);
+    if (!cell) return;
+    canvas.setPointerCapture(e.pointerId);
+    pointerState = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastTime: performance.now(),
+      cell,
+      axis: null,
+      index: -1,
+      lastNotch: 0,
+      blocked: false,
+    };
   });
 
-  if (res.maxChain === 2) {
-    showChainToast('SLAM CHAIN ×2!', false);
-    audio.playVoice('chain2');
-  } else if (res.maxChain === 3) {
-    showChainToast('EXPRESS CHAIN ×3 · FREE TURN!', true);
-    audio.playVoice('chain3');
-  } else if (res.maxChain >= 4) {
-    showChainToast(`OVERDRIVE SURGE ×${res.maxChain} · FREE TURN!`, true);
-    audio.playVoice('chain4', { force: true });
-  } else if (res.slams.length > 0) {
-    showChainToast('KINETIC SLAM!', false);
-  }
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointerState || e.pointerId !== pointerState.id || isResolving) return;
 
-  if (res.overdriveJustReady) {
-    setTimeout(() => audio.playVoice('overdrive'), 380);
-  }
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - pointerState.lastTime) / 1000);
+    const dxTotal = e.clientX - pointerState.startX;
+    const dyTotal = e.clientY - pointerState.startY;
+    const stepDx = e.clientX - pointerState.lastX;
+    const stepDy = e.clientY - pointerState.lastY;
+    pointerState.lastX = e.clientX;
+    pointerState.lastY = e.clientY;
+    pointerState.lastTime = now;
 
-  if (res.newMilestone === 512) setTimeout(() => audio.playVoice('milestone512', { force: true }), 420);
-  if (res.newMilestone === 1024) setTimeout(() => audio.playVoice('milestone1024', { force: true }), 420);
-  if (res.newMilestone === 2048) setTimeout(() => audio.playVoice('milestone2048', { force: true }), 420);
-
-  if (res.stationCleared) {
-    setTimeout(() => {
-      audio.playStationChime();
-      audio.vibrate([18, 30, 22]);
-      if (engine.commuteComplete) {
-        showStationBanner('', true);
-        audio.playVoice('milestone2048', { force: true });
+    // Lock drag axis once thumb moves 9px
+    if (!pointerState.axis) {
+      if (Math.max(Math.abs(dxTotal), Math.abs(dyTotal)) < 9) return;
+      if (Math.abs(dxTotal) >= Math.abs(dyTotal)) {
+        pointerState.axis = 'row';
+        pointerState.index = pointerState.cell.r;
       } else {
-        showStationBanner(engine.currentStation.name, false);
-        audio.playVoice('stationClear', { force: true });
+        pointerState.axis = 'col';
+        pointerState.index = pointerState.cell.c;
       }
-    }, 240);
-  }
-
-  const mergeIds = [...res.primaryMerges.map((m) => m.id), ...res.chains.map((c) => c.newTileId)];
-  const slamIds = [...res.slams.map((s) => s.tileId), ...res.chains.map((c) => c.newTileId)];
-
-  renderBoard({
-    spawnedId: res.spawned?.id || null,
-    mergeIds,
-    slamIds,
-  });
-  playImpactFx(res);
-  renderHud();
-  saveRun();
-
-  const lockDuration = res.maxChain >= 3 ? 210 : 120;
-  setTimeout(() => {
-    isAnimating = false;
-    renderHud();
-    if (res.commuteComplete) {
-      openTicketOverlay(true);
-    } else if (res.gameOver) {
-      audio.playVoice('gameOver', { force: true });
-      openTicketOverlay(false);
+      pointerState.blocked = !engine.canSlideTrack(pointerState.axis, pointerState.index);
+      if (pointerState.blocked) {
+        audio.playRailBlocked();
+        audio.vibrate([12, 18, 12]);
+        renderer.triggerShake(4);
+      }
     }
-  }, lockDuration);
+
+    const rawOffset = pointerState.axis === 'row' ? dxTotal : dyTotal;
+    const velocity = (pointerState.axis === 'row' ? stepDx : stepDy) / dt;
+
+    if (pointerState.blocked) {
+      // Subtle resisted rubber-band tug on locked rails so it feels physically bolted!
+      const resisted = Math.max(-12, Math.min(12, rawOffset * 0.2));
+      renderer.drag = {
+        axis: pointerState.axis,
+        index: pointerState.index,
+        offsetPx: resisted,
+        snapDelta: 0,
+        previewMatches: [],
+      };
+      return;
+    }
+
+    // Continuous velocity-modulated rail friction audio
+    audio.updateGlide(velocity);
+
+    // Live detent notch & match alignment preview!
+    const notch = Math.round(rawOffset / renderer.cellStep);
+    const preview = engine.previewSlide(pointerState.axis, pointerState.index, notch);
+
+    if (notch !== pointerState.lastNotch) {
+      pointerState.lastNotch = notch;
+      audio.playDetentClick(Math.abs(notch), preview.valid);
+      audio.vibrate(preview.valid ? 14 : 7);
+    }
+
+    renderer.drag = {
+      axis: pointerState.axis,
+      index: pointerState.index,
+      offsetPx: rawOffset,
+      snapDelta: notch,
+      previewMatches: preview.matchedCells,
+    };
+  });
+
+  const handleRelease = (e) => {
+    if (!pointerState || e.pointerId !== pointerState.id) return;
+    audio.stopGlide();
+    const ps = pointerState;
+    pointerState = null;
+
+    if (!ps.axis || !renderer.drag) {
+      renderer.drag = null;
+      return;
+    }
+
+    const fromPx = renderer.drag.offsetPx;
+    const notch = ps.blocked ? 0 : Math.round(fromPx / renderer.cellStep);
+    const shift = mod(notch, GRID_SIZE);
+
+    if (ps.blocked || shift === 0) {
+      renderer.animateTrackSpring(ps.axis, ps.index, fromPx, 0, null);
+      return;
+    }
+
+    const preview = engine.previewSlide(ps.axis, ps.index, shift);
+    if (!preview.valid) {
+      // Non-matching slide elastically springs back at ZERO move cost!
+      audio.playSnapBack();
+      audio.vibrate(8);
+      renderer.animateTrackSpring(ps.axis, ps.index, fromPx, 0, null);
+      return;
+    }
+
+    // Valid alignment! Snap magnetically into notch, then fire full cascade choreography!
+    isResolving = true;
+    const targetPx = notch * renderer.cellStep;
+    audio.playSnapLock();
+    audio.vibrate(16);
+
+    const preWaveShiftedGrid = engine.getShiftedGrid(ps.axis, ps.index, shift);
+
+    renderer.animateTrackSpring(ps.axis, ps.index, fromPx, targetPx, async () => {
+      const res = engine.commitSlide(ps.axis, ps.index, shift);
+      if (!res.committed) {
+        isResolving = false;
+        return;
+      }
+
+      if (!engine.tutorialActive) {
+        localStorage.setItem(TUTORIAL_DONE_KEY, '1');
+        ui.guidedHint.classList.add('hidden');
+      }
+      if (engine.mode !== 'zen') {
+        ui.movesVal.textContent = String(engine.movesLeft);
+        ui.movesBox.classList.toggle('moves-low', engine.movesLeft <= 4);
+      }
+
+      let runningScore = engine.score - res.pointsEarned;
+      await renderer.playCascadeWaves(preWaveShiftedGrid, res.waves, {
+        onWaveStart: (wave) => {
+          runningScore += wave.points;
+          ui.scoreVal.textContent = runningScore.toLocaleString();
+          if (wave.wave === 2) {
+            showChainToast('DOUBLE TRANSFER ×2!', false);
+            audio.playVoice('chain2');
+          } else if (wave.wave === 3) {
+            showChainToast('EXPRESS CASCADE ×3!', true);
+            audio.playVoice('chain3');
+          } else if (wave.wave >= 4) {
+            showChainToast(`OVERDRIVE SURGE ×${wave.wave}!`, true);
+            audio.playVoice('chain4', { force: true });
+          } else if (wave.spawnedSpecials.length > 0) {
+            const sp = wave.spawnedSpecials[0].tile.special;
+            const label = sp === 'prism' ? 'PRISM CORE FORGED!' : sp === 'hub' ? 'JUNCTION HUB FORGED!' : 'EXPRESS RAIL FORGED!';
+            showChainToast(label, sp === 'prism');
+          }
+        },
+      });
+
+      if (res.overdriveJustReady) {
+        audio.playVoice('overdrive');
+        showChainToast('OVERDRIVE CHARGED!', true);
+      }
+
+      if (res.stationCleared) {
+        audio.playStationChime();
+        audio.vibrate([18, 28, 22]);
+        if (res.commuteComplete) {
+          showStationBanner('', true);
+          audio.playVoice('milestone2048', { force: true });
+        } else {
+          showStationBanner(engine.currentStation.name, false);
+          audio.playVoice('stationClear', { force: true });
+        }
+      }
+
+      renderHud();
+      saveRun();
+      isResolving = false;
+
+      if (res.commuteComplete) {
+        setTimeout(() => openTicketOverlay(true), 700);
+      } else if (res.gameOver) {
+        audio.playVoice('gameOver', { force: true });
+        setTimeout(() => openTicketOverlay(false), 450);
+      }
+    });
+  };
+
+  canvas.addEventListener('pointerup', handleRelease);
+  canvas.addEventListener('pointercancel', handleRelease);
 }
 
-// ================= OVERDRIVE POWERS =================
-function handleExpressClear() {
-  if (!engine || isAnimating) return;
+// ==================== OVERDRIVE POWERS ====================
+
+function handleOverdriveSurge() {
+  if (!engine || isResolving) return;
   audio.unlock();
-  const res = engine.activateExpressClear();
+  const res = engine.activateOverdriveSurge();
   if (!res.ok) return;
-  audio.playOverdriveActivate();
-  audio.vibrate([15, 20, 28]);
-  triggerShake(true);
-  showChainToast(`EXPRESS CLEAR · VAPORIZED ${res.removed.length}× [${res.minVal}]`, true);
-  renderBoard();
+  audio.playHubBoom();
+  audio.vibrate([16, 20, 28]);
+  renderer.triggerShake(10);
+  for (const lk of res.blastedLocks) renderer.spawnBurst(lk.r, lk.c, -1, 18, 1.4);
+  for (const up of res.upgraded) renderer.spawnBurst(up.r, up.c, engine.grid[up.r][up.c].color, 18, 1.35);
+  showChainToast('EXPRESS SURGE DEPLOYED!', true);
   renderHud();
   saveRun();
 }
 
-function enterSwapMode() {
-  if (!engine || engine.overdrive < 100 || isAnimating) return;
+function handleOverdriveExtra() {
+  if (!engine || isResolving) return;
   audio.unlock();
-  swapMode = true;
-  swapFirst = null;
-  ui.swapHint.textContent = 'Tap 1st tile to MAG-SWAP';
-  ui.swapBanner.classList.remove('hidden');
-  renderBoard();
+  const res = engine.activateExtraSignal();
+  if (!res.ok) return;
+  audio.playPrismStorm();
+  audio.vibrate([12, 18, 20]);
+  if (res.kind === 'prism') {
+    renderer.spawnBurst(res.r, res.c, engine.grid[res.r][res.c].color, 26, 1.6);
+    showChainToast('PRISM CORE FORGED!', true);
+  } else {
+    showChainToast(`+${res.added} EXPRESS MOVES!`, true);
+  }
+  renderHud();
+  saveRun();
 }
 
-function exitSwapMode() {
-  swapMode = false;
-  swapFirst = null;
-  ui.swapBanner.classList.add('hidden');
-  renderBoard();
-}
+// ==================== MENU & TICKET LIFECYCLE ====================
 
-function handleSwapTap(r, c) {
-  if (!swapMode || !engine) return;
-  if (!swapFirst) {
-    swapFirst = { r, c };
-    ui.swapHint.textContent = 'Tap 2nd tile to swap';
-    audio.playSlide(1);
-    renderBoard();
-    return;
-  }
-  if (swapFirst.r === r && swapFirst.c === c) {
-    swapFirst = null;
-    ui.swapHint.textContent = 'Tap 1st tile to MAG-SWAP';
-    renderBoard();
-    return;
-  }
-  const res = engine.activateMagSwap(swapFirst.r, swapFirst.c, r, c);
-  exitSwapMode();
-  if (res.ok) {
-    audio.playOverdriveActivate();
-    audio.vibrate([14, 18, 22]);
-    showChainToast('MAG-SWAP COMPLETE!', false);
-    renderBoard();
-    renderHud();
-    saveRun();
-  }
-}
-
-// ================= OVERLAYS & LIFECYCLE =================
 function startNewRun(mode) {
   audio.unlock();
   const showTutorial = mode === 'express' && !localStorage.getItem(TUTORIAL_DONE_KEY);
-  engine = new CommuteEngine({ mode, tutorial: showTutorial });
-  exitSwapMode();
+  engine = new RailSlideEngine({ mode, tutorial: showTutorial });
   ui.menuOverlay.classList.add('hidden');
   ui.ticketOverlay.classList.add('hidden');
-  renderBoard();
+  renderer.resize();
   renderHud();
   saveRun();
   audio.playVoice('start', { force: true });
@@ -600,13 +441,12 @@ function startNewRun(mode) {
 
 function openMenu() {
   const saved = loadSavedRun();
-  if (saved && !saved.gameOver) {
+  if (saved && !saved.gameOver && !saved.commuteComplete) {
     ui.btnResume.classList.remove('hidden');
-    const stText =
+    ui.resumeMeta.textContent =
       saved.mode === 'express'
         ? `Station ${saved.stationIndex + 1}/12 · ${saved.score.toLocaleString()} pts`
-        : `${saved.mode === 'daily' ? 'Daily' : 'Endless'} · ${saved.score.toLocaleString()} pts`;
-    ui.resumeMeta.textContent = stText;
+        : `${saved.mode === 'daily' ? 'Daily' : 'Zen'} · ${saved.score.toLocaleString()} pts`;
   } else {
     ui.btnResume.classList.add('hidden');
   }
@@ -614,182 +454,84 @@ function openMenu() {
 }
 
 function openTicketOverlay(isVictory) {
-  ui.ticketBadge.textContent = isVictory ? 'TERMINAL 2048 ARRIVAL' : 'END OF THE LINE';
-  ui.ticketTitle.textContent = isVictory ? 'Grand Commute Complete!' : 'Service Terminated';
+  ui.ticketBadge.textContent = isVictory ? 'GRAND TERMINAL ARRIVAL' : 'END OF THE LINE';
+  ui.ticketTitle.textContent = isVictory ? 'Commute Complete!' : 'Out of Moves';
   ui.ticketSub.textContent = isVictory
-    ? 'You cleared all 12 stations across the network.'
-    : 'No rails left to slide. Ready for the next service?';
+    ? 'All 12 stations cleared across the network.'
+    : 'Your service has terminated. Ready for the next train?';
 
   ui.tScore.textContent = engine.score.toLocaleString();
-  ui.tPeak.textContent = String(engine.peakTile);
-  ui.tChain.textContent = `×${engine.bestChain}`;
+  ui.tCascade.textContent = `×${engine.bestCascade}`;
+  ui.tCleared.textContent = String(engine.totalCleared);
   ui.tStations.textContent =
-    engine.mode === 'express' ? `${engine.stationIndex + 1}/${STATIONS.length}` : `${engine.moves} mv`;
+    engine.mode === 'express' ? `${engine.stationIndex + 1}/${STATIONS.length}` : `${engine.movesUsed} mv`;
 
-  ui.btnKeepRiding.classList.toggle('hidden', !isVictory);
   ui.ticketOverlay.classList.remove('hidden');
 }
 
 async function shareTicket() {
   if (!engine) return;
-  const lineLabel =
+  const line =
     engine.mode === 'express'
       ? `Express Line (${engine.stationIndex + 1}/12 Stations)`
       : engine.mode === 'daily'
       ? `Daily Express #${getDailySeed()}`
-      : 'Endless Line';
-  const text = `🚆 COMMUTE ATTACK · ${lineLabel}\nScore: ${engine.score.toLocaleString()} | Peak Core: ${engine.peakTile} | Best Chain: ×${engine.bestChain}`;
-
+      : 'Zen Commute';
+  const text = `🚆 COMMUTE ATTACK · ${line}\nScore: ${engine.score.toLocaleString()} | Best Cascade: ×${engine.bestCascade} | Cleared: ${engine.totalCleared}`;
   if (navigator.share) {
     try {
       await navigator.share({ title: 'Commute Attack Ticket', text });
       return;
-    } catch {
-      // Fall through to clipboard
-    }
+    } catch {}
   }
   try {
     await navigator.clipboard.writeText(text);
     ui.btnShareTicket.textContent = 'Copied!';
     setTimeout(() => (ui.btnShareTicket.textContent = 'Share Ticket'), 1600);
-  } catch {
-    ui.btnShareTicket.textContent = 'Ticket Ready';
-  }
+  } catch {}
 }
 
-// ================= ONE-THUMB GESTURE & KEYBOARD INPUT =================
-let pointerStart = null;
-let lastPreviewDir = null;
-
-function bindGestures() {
-  const target = ui.boardStage;
-
-  target.addEventListener('pointerdown', (e) => {
-    if (swapMode || isAnimating || !ui.menuOverlay.classList.contains('hidden')) return;
-    if (e.target.closest('button')) return;
-    pointerStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    lastPreviewDir = null;
-    audio.unlock();
-  });
-
-  target.addEventListener('pointermove', (e) => {
-    if (!pointerStart || e.pointerId !== pointerStart.id) return;
-    const dx = e.clientX - pointerStart.x;
-    const dy = e.clientY - pointerStart.y;
-    const absX = Math.abs(dx);
-    const absY = Math.abs(dy);
-    if (Math.max(absX, absY) >= 18) {
-      const dir = absX > absY ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
-      if (dir !== lastPreviewDir) {
-        lastPreviewDir = dir;
-        renderPreviewSightlines(dir);
-      }
-    } else if (lastPreviewDir) {
-      lastPreviewDir = null;
-      clearSvgFx();
-    }
-  });
-
-  const endPointer = (e) => {
-    if (!pointerStart || e.pointerId !== pointerStart.id) return;
-    const dx = e.clientX - pointerStart.x;
-    const dy = e.clientY - pointerStart.y;
-    pointerStart = null;
-    lastPreviewDir = null;
-    clearSvgFx();
-
-    const absX = Math.abs(dx);
-    const absY = Math.abs(dy);
-    if (Math.max(absX, absY) < 26) return;
-    const dir = absX > absY ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
-    executeSwipe(dir);
-  };
-
-  target.addEventListener('pointerup', endPointer);
-  target.addEventListener('pointercancel', () => {
-    pointerStart = null;
-    lastPreviewDir = null;
-    clearSvgFx();
-  });
-
-  // Keyboard support for desktop testing & play
-  window.addEventListener('keydown', (e) => {
-    if (!ui.menuOverlay.classList.contains('hidden')) return;
-    const map = {
-      ArrowUp: 'up',
-      KeyW: 'up',
-      ArrowDown: 'down',
-      KeyS: 'down',
-      ArrowLeft: 'left',
-      KeyA: 'left',
-      ArrowRight: 'right',
-      KeyD: 'right',
-    };
-    if (map[e.code]) {
-      e.preventDefault();
-      executeSwipe(map[e.code]);
-    }
-  });
-}
-
-// ================= BOOTSTRAP =================
 function init() {
-  buildSlots();
   renderAudioButton();
-
-  const today = new Date();
-  ui.dailyDateLabel.textContent = today.toLocaleDateString('en-AU', {
+  ui.dailyDateLabel.textContent = new Date().toLocaleDateString('en-AU', {
     day: 'numeric',
     month: 'short',
   });
 
-  bindGestures();
+  const saved = loadSavedRun();
+  engine = saved && !saved.gameOver ? saved : new RailSlideEngine({ mode: 'express', tutorial: true });
+  renderer = new RailBoardRenderer(ui.railCanvas, () => engine, audio);
+
+  window.addEventListener('resize', () => renderer.resize());
+  bindCanvasGestures();
 
   ui.btnResume.addEventListener('click', () => {
     audio.unlock();
-    const saved = loadSavedRun();
-    if (saved) {
-      engine = saved;
+    const s = loadSavedRun();
+    if (s) {
+      engine = s;
       ui.menuOverlay.classList.add('hidden');
-      renderBoard();
+      renderer.resize();
       renderHud();
     }
   });
 
   ui.btnStartExpress.addEventListener('click', () => startNewRun('express'));
   ui.btnStartDaily.addEventListener('click', () => startNewRun('daily'));
-  ui.btnStartEndless.addEventListener('click', () => startNewRun('endless'));
+  ui.btnStartZen.addEventListener('click', () => startNewRun('zen'));
 
-  ui.btnClear.addEventListener('click', handleExpressClear);
-  ui.btnSwap.addEventListener('click', enterSwapMode);
-  ui.swapCancelBtn.addEventListener('click', exitSwapMode);
-
-  ui.btnUndo.addEventListener('click', () => {
-    if (!engine || isAnimating) return;
-    if (engine.undo()) {
-      audio.playSlide(1);
-      renderBoard();
-      renderHud();
-      saveRun();
-    }
-  });
+  ui.btnSurge.addEventListener('click', handleOverdriveSurge);
+  ui.btnExtra.addEventListener('click', handleOverdriveExtra);
 
   ui.btnAudio.addEventListener('click', () => {
     audio.cycleMode();
     renderAudioButton();
   });
-
   ui.btnGuide.addEventListener('click', () => ui.guideOverlay.classList.remove('hidden'));
   ui.btnCloseGuide.addEventListener('click', () => ui.guideOverlay.classList.add('hidden'));
   ui.btnGuidePlay.addEventListener('click', () => ui.guideOverlay.classList.add('hidden'));
   ui.btnMenu.addEventListener('click', openMenu);
 
-  ui.btnKeepRiding.addEventListener('click', () => {
-    if (!engine) return;
-    engine.continuingAfterWin = true;
-    ui.ticketOverlay.classList.add('hidden');
-    saveRun();
-  });
   ui.btnReplay.addEventListener('click', () => startNewRun(engine?.mode || 'express'));
   ui.btnShareTicket.addEventListener('click', shareTicket);
   ui.btnTicketMenu.addEventListener('click', () => {
@@ -797,10 +539,6 @@ function init() {
     openMenu();
   });
 
-  // Render live background board behind launch overlay
-  const saved = loadSavedRun();
-  engine = saved && !saved.gameOver ? saved : new CommuteEngine({ mode: 'express' });
-  renderBoard();
   renderHud();
   openMenu();
 }

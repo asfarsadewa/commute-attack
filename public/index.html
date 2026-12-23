@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b111b" />
+  <meta name="theme-color" content="#090e17" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Commute Attack" />
@@ -24,7 +24,7 @@
       <div class="header-scrim"></div>
 
       <div class="header-top-row">
-        <div class="line-badge" id="lineBadge">
+        <div class="line-badge">
           <span class="line-pill" id="lineCode">T1</span>
           <div class="station-meta">
             <span class="station-code" id="stationCode">STN 01 · 1/12</span>
@@ -33,56 +33,46 @@
         </div>
 
         <div class="score-cluster">
+          <div class="score-box moves-box" id="movesBox">
+            <span class="score-label">MOVES</span>
+            <span class="score-value" id="movesVal">18</span>
+          </div>
           <div class="score-box">
             <span class="score-label">SCORE</span>
             <span class="score-value" id="scoreVal">0</span>
           </div>
-          <div class="score-box subtle">
-            <span class="score-label">BEST</span>
-            <span class="score-value" id="bestVal">0</span>
-          </div>
         </div>
       </div>
 
-      <!-- Station Objective / Route Track -->
-      <div class="objective-strip" id="objectiveStrip">
+      <div class="objective-strip">
         <div class="objective-text-row">
-          <span class="objective-goal" id="objectiveGoal">Forge a 32 core</span>
-          <span class="objective-counter" id="objectiveCounter">2 / 32</span>
+          <span class="objective-goal" id="objectiveGoal">Clear 24 signal cores</span>
+          <span class="objective-counter" id="objectiveCounter">0 / 24</span>
         </div>
         <div class="route-track">
           <div class="route-fill" id="objectiveFill"></div>
         </div>
       </div>
 
-      <!-- Station Arrival Banner (slides in on station clear) -->
+      <!-- Station Arrival Banner -->
       <div class="arrival-banner" id="arrivalBanner" aria-live="polite">
         <span class="arrival-kicker">STATION CLEARED</span>
         <span class="arrival-title" id="arrivalTitle">Next Stop: Bayside Crossing</span>
       </div>
     </header>
 
-    <!-- MIDDLE 4x5 MAGNETIC RAIL BOARD -->
+    <!-- MIDDLE 5x5 TOROIDAL MAGNETIC RAIL SWITCHBOARD (60 FPS CANVAS) -->
     <main class="board-stage" id="boardStage">
       <div class="chain-toast-layer" id="chainToastLayer" aria-live="polite"></div>
 
       <div class="board-chassis" id="boardChassis">
-        <!-- Recessed 20-cell magnetic track slots -->
-        <div class="grid-slots" id="gridSlots"></div>
-        <!-- Live tile layer -->
-        <div class="tile-layer" id="tileLayer"></div>
-        <!-- SVG FX layer for magnetic sightlines, tether beams & shockwaves -->
-        <svg class="fx-svg" id="fxSvg" viewBox="0 0 400 500" preserveAspectRatio="none"></svg>
-        <!-- Swap mode helper banner -->
-        <div class="swap-banner hidden" id="swapBanner">
-          <span id="swapHint">Tap 2 tiles to MAG-SWAP</span>
-          <button class="swap-cancel" id="swapCancelBtn" type="button">Cancel</button>
-        </div>
-        <!-- First-time 2-move tutorial prompt -->
-        <div class="tutorial-pill hidden" id="tutorialPill">
-          <span class="tut-arrow" id="tutArrow">→</span>
-          <span class="tut-text" id="tutText">Swipe RIGHT to fuse</span>
-        </div>
+        <canvas id="railCanvas" class="rail-canvas" aria-label="Commute Attack 5x5 magnetic rail switchboard"></canvas>
+      </div>
+
+      <!-- Subtle Guided Tip Below Board on Opening Move -->
+      <div class="guided-hint hidden" id="guidedHint">
+        <span class="hint-dot"></span>
+        <span>Slide the middle row right — rails wrap continuously!</span>
       </div>
     </main>
 
@@ -99,30 +89,26 @@
         <div class="od-bar-track">
           <div class="od-bar-fill" id="odBarFill"></div>
         </div>
-        <div class="od-actions" id="odActions">
-          <button class="od-btn" id="btnClear" type="button" disabled>
-            <span class="od-btn-icon">✦</span>
-            <span>EXPRESS CLEAR</span>
+        <div class="od-actions">
+          <button class="od-btn" id="btnSurge" type="button" disabled>
+            <span class="od-btn-icon">⚡</span>
+            <span>EXPRESS SURGE</span>
           </button>
-          <button class="od-btn" id="btnSwap" type="button" disabled>
-            <span class="od-btn-icon">⇄</span>
-            <span>MAG-SWAP</span>
+          <button class="od-btn" id="btnExtra" type="button" disabled>
+            <span class="od-btn-icon">+4</span>
+            <span id="extraLabel">EXTRA MOVES</span>
           </button>
         </div>
       </div>
 
       <div class="utility-row">
-        <button class="util-btn" id="btnUndo" type="button">
-          <span class="util-icon">↩</span>
-          <span id="undoLabel">Undo (2)</span>
-        </button>
         <button class="util-btn" id="btnAudio" type="button">
           <span class="util-icon" id="audioIcon">♪</span>
           <span id="audioLabel">Full Audio</span>
         </button>
         <button class="util-btn" id="btnGuide" type="button">
           <span class="util-icon">?</span>
-          <span>Rules</span>
+          <span>How to Play</span>
         </button>
         <button class="util-btn" id="btnMenu" type="button">
           <span class="util-icon">☰</span>
@@ -134,13 +120,13 @@
     <!-- LAUNCH / MODE SELECT OVERLAY -->
     <section class="overlay" id="menuOverlay">
       <div class="menu-sheet">
-        <div class="hero-card" id="heroCard">
-          <div class="hero-art" id="heroArt"></div>
+        <div class="hero-card">
+          <div class="hero-art"></div>
           <div class="hero-scrim"></div>
           <div class="hero-content">
-            <span class="hero-kicker">ONE-THUMB KINETIC RAIL PUZZLE</span>
+            <span class="hero-kicker">ONE-THUMB MAGNETIC RAIL-SLIDE</span>
             <h1 class="hero-title">COMMUTE<br />ATTACK</h1>
-            <p class="hero-sub">Build speed across open rails. Slam into matches to trigger magnetic chain reactions.</p>
+            <p class="hero-sub">Glide any row or column in a seamless loop. Align 3+, 2×2 hubs, and Express beams to spark cascades.</p>
           </div>
         </div>
 
@@ -158,28 +144,28 @@
             <div class="mode-btn-main">
               <span class="mode-tag">15–20 MIN RIDE · 12 STATIONS</span>
               <span class="mode-name">Express Line</span>
-              <span class="mode-desc">4 commute zones, signal locks &amp; Terminal 2048</span>
+              <span class="mode-desc">4 commute zones, signal locks &amp; Grand Terminal</span>
             </div>
             <span class="mode-arrow">→</span>
           </button>
 
           <div class="mode-split">
             <button class="mode-btn compact" id="btnStartDaily" type="button">
-              <span class="mode-tag">TODAY'S TRACK</span>
+              <span class="mode-tag">25 MOVES · SEEDED</span>
               <span class="mode-name">Daily Express</span>
-              <span class="mode-desc" id="dailyDateLabel">Seeded run</span>
+              <span class="mode-desc" id="dailyDateLabel">Today's track</span>
             </button>
-            <button class="mode-btn compact" id="btnStartEndless" type="button">
-              <span class="mode-tag">PURE FLOW</span>
-              <span class="mode-name">Endless Line</span>
-              <span class="mode-desc">Chase peak chains</span>
+            <button class="mode-btn compact" id="btnStartZen" type="button">
+              <span class="mode-tag">NO MOVE LIMIT</span>
+              <span class="mode-name">Zen Commute</span>
+              <span class="mode-desc">Endless cascade flow</span>
             </button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- QUICK VISUAL RULES MODAL -->
+    <!-- HOW TO PLAY MODAL -->
     <section class="overlay hidden" id="guideOverlay">
       <div class="modal-card">
         <div class="modal-header">
@@ -190,29 +176,29 @@
           <div class="rule-item">
             <div class="rule-num">01</div>
             <div>
-              <strong>Swipe Anywhere with One Thumb</strong>
-              <p>Slide all cores along the 4×5 rails. Identical numbers fuse into the next speed tier.</p>
+              <strong>Glide Any Row or Column (Wraparound!)</strong>
+              <p>Touch any tile and slide its entire rail smoothly—cores exiting one edge wrap straight in from the opposite side. Non-matching glides spring back at <b>zero move cost</b>!</p>
             </div>
           </div>
           <div class="rule-item">
             <div class="rule-num">02</div>
             <div>
-              <strong>Leave Open Rails for Kinetic Slams</strong>
-              <p>A core that slides <b>2+ cells</b> before colliding triggers a <b>Magnetic Pulse</b>—pulling matching cores straight along its row or column for instant <b>×2, ×3, ×4+ chains</b>.</p>
+              <strong>Feel the Live Magnetic Lock-In</strong>
+              <p>Matching cores light up with electric tethers while you hold your thumb. Release to snap and ignite cascading gravity drops.</p>
             </div>
           </div>
           <div class="rule-item">
             <div class="rule-num">03</div>
             <div>
-              <strong>Hold &amp; Drag to Sightline</strong>
-              <p>Drag slightly before lifting your thumb to preview glowing magnetic chain beams before you commit.</p>
+              <strong>Forge Special Transit Cores</strong>
+              <p><b>4-in-a-line</b> creates an <b>Express Rail (⇄/⇅)</b> blasting a full row/col. <b>2×2 Square</b> creates a <b>Junction Hub (◎)</b> 3×3 blast. <b>5-in-a-line or L/T</b> creates a <b>Prism Core (✦)</b> clearing an entire color!</p>
             </div>
           </div>
           <div class="rule-item">
             <div class="rule-num">04</div>
             <div>
-              <strong>×3+ Free Turns &amp; Overdrive</strong>
-              <p>×3 chains skip the next spawn and shatter Signal Locks. Fill Overdrive to trigger <b>Express Clear</b> or <b>Mag-Swap</b>.</p>
+              <strong>Shatter Signal Locks</strong>
+              <p>Locked tiles bolt their rail in place—glide neighboring rails around them and match adjacent (or blast them) to shatter them.</p>
             </div>
           </div>
         </div>
@@ -220,7 +206,7 @@
       </div>
     </section>
 
-    <!-- END OF THE LINE / COMMUTE TICKET MODAL -->
+    <!-- COMMUTE TICKET SUMMARY MODAL -->
     <section class="overlay hidden" id="ticketOverlay">
       <div class="ticket-card">
         <div class="ticket-top">
@@ -241,12 +227,12 @@
             <span class="t-val" id="tScore">0</span>
           </div>
           <div class="t-stat">
-            <span class="t-label">PEAK CORE</span>
-            <span class="t-val" id="tPeak">2</span>
+            <span class="t-label">BEST CASCADE</span>
+            <span class="t-val" id="tCascade">×1</span>
           </div>
           <div class="t-stat">
-            <span class="t-label">BEST CHAIN</span>
-            <span class="t-val" id="tChain">×1</span>
+            <span class="t-label">CORES CLEARED</span>
+            <span class="t-val" id="tCleared">0</span>
           </div>
           <div class="t-stat">
             <span class="t-label">STATIONS</span>
@@ -255,7 +241,6 @@
         </div>
 
         <div class="ticket-actions">
-          <button class="primary-cta hidden" id="btnKeepRiding" type="button">Keep Riding (Endless Overdrive)</button>
           <button class="primary-cta" id="btnReplay" type="button">Next Train (Replay)</button>
           <div class="ticket-sub-actions">
             <button class="secondary-cta" id="btnShareTicket" type="button">Share Ticket</button>
