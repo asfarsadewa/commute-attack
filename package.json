@@ -1,0 +1,15 @@
+{
+  "name": "commute-attack",
+  "version": "1.0.0",
+  "description": "Mobile-first one-thumb kinetic transit puzzle game built for daily commutes",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/engine.test.js",
+    "generate:assets": "node scripts/generate-assets.mjs"
+  },
+  "dependencies": {
+    "compression": "^1.8.0",
+    "express": "^5.1.0"
+  }
+}
