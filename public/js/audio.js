@@ -1,15 +1,15 @@
-import { ZONES } from './stations.js?v=2.2';
+import { ZONES } from './stations.js?v=3.0';
 
 /**
- * Tactile Mechanical & Adaptive Commute Audio Engine
- * - 4 full-length Lyria 4 BGM tracks (48 kHz stereo) with 2.2s equal-power zone crossfades
- * - Pre-generated Gemini 3.8 Flash TTS Australian PA Conductor callouts with smart BGM ducking
- * - Rich procedural Web Audio tactile SFX:
- *     * Continuous velocity-modulated magnetic rail glide whoosh
- *     * Crisp Leica-dial mechanical detent click at every single cell notch
- *     * Live harmonic shimmer when thumb aligns a valid match
- *     * Warm magnetic lock-in thud & elastic snap-back glide
- *     * Ascending D-major pentatonic domino pops, gravity ceramic landing clacks, Express beams & Hub booms
+ * Studio-Compressed Significant Arcade Audio Engine
+ * - 4 full-length Lyria 4 BGM tracks (48 kHz stereo) with 2.2s equal-power crossfades
+ * - Gemini 3.8 Flash TTS Australian PA Conductor callouts with clean BGM ducking
+ * - Dynamics-compressed, harmonically rich tactile SFX engineered to punch cleanly through phone speakers:
+ *     * Maglev rail launch whoosh + continuous velocity glide
+ *     * Heavy mechanical switchboard detent clacks (wooden transient + resonant body + match sparkle)
+ *     * Chesty magnetic lock-in slam (sub-bass drop + metallic latch)
+ *     * 3-layer marimba/bell/sub domino pops + ascending arcade combo fanfare stingers
+ *     * Massive Express Railgun beams, Junction Hub booms, Prism harp-thunder storms & Overdrive roar
  */
 
 const VOICE_CLIPS = {
@@ -25,25 +25,25 @@ const VOICE_CLIPS = {
   gameOver: '/assets/voice/game_over.mp3',
 };
 
-// Lush 2-octave D-major pentatonic scale for musical domino cascades
+// Bright D-major pentatonic + upper sparkle register
 const SCALE = [
   293.66, 329.63, 369.99, 440.0, 493.88,
   587.33, 659.25, 739.99, 880.0, 987.77,
-  1174.66, 1318.51,
+  1174.66, 1318.51, 1479.98, 1760.0,
 ];
 
 export class CommuteAudio {
   constructor() {
     this.mode = localStorage.getItem('ca_audio_mode') || 'full'; // 'full' | 'quiet' | 'mute'
     this.ctx = null;
-    this.masterGain = null;
+    this.compressor = null;
     this.sfxGain = null;
     this.voiceGain = null;
     this.noiseBuffer = null;
 
-    // Continuous rail glide synth nodes
     this.glideGain = null;
     this.glideFilter = null;
+    this.glideSrc = null;
     this.glideActive = false;
 
     this.currentZone = -1;
@@ -77,14 +77,22 @@ export class CommuteAudio {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
-        this.masterGain = this.ctx.createGain();
+        // Studio mastering dynamics compressor so SFX hit with punch without clipping
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.value = -14;
+        this.compressor.knee.value = 18;
+        this.compressor.ratio.value = 4.5;
+        this.compressor.attack.value = 0.003;
+        this.compressor.release.value = 0.14;
+
         this.sfxGain = this.ctx.createGain();
         this.voiceGain = this.ctx.createGain();
-        this.sfxGain.gain.value = 0.72;
-        this.voiceGain.gain.value = 0.92;
-        this.sfxGain.connect(this.masterGain);
-        this.voiceGain.connect(this.masterGain);
-        this.masterGain.connect(this.ctx.destination);
+        this.sfxGain.gain.value = 1.15;
+        this.voiceGain.gain.value = 1.0;
+
+        this.sfxGain.connect(this.compressor);
+        this.voiceGain.connect(this.compressor);
+        this.compressor.connect(this.ctx.destination);
         this._createNoiseBuffer();
       }
     }
@@ -102,14 +110,13 @@ export class CommuteAudio {
     const len = this.ctx.sampleRate * 2;
     const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const data = buf.getChannelData(0);
-    // Warm pink-ish noise for silky mechanical friction & whoosh
     let b0 = 0, b1 = 0, b2 = 0;
     for (let i = 0; i < len; i++) {
       const white = Math.random() * 2 - 1;
-      b0 = 0.997 * b0 + white * 0.029;
-      b1 = 0.985 * b1 + white * 0.032;
-      b2 = 0.950 * b2 + white * 0.048;
-      data[i] = (b0 + b1 + b2 + white * 0.12) * 1.4;
+      b0 = 0.996 * b0 + white * 0.035;
+      b1 = 0.984 * b1 + white * 0.04;
+      b2 = 0.94 * b2 + white * 0.06;
+      data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.22) * 1.6));
     }
     this.noiseBuffer = buf;
   }
@@ -149,7 +156,7 @@ export class CommuteAudio {
       this.bgmDeck.set(clamped, entry);
     }
     entry.audio.play().catch(() => {});
-    this._fadeAudio(entry, 0.3, 2200, false);
+    this._fadeAudio(entry, 0.27, 2200, false);
   }
 
   _fadeAudio(entry, targetVol, durationMs, pauseOnEnd) {
@@ -189,28 +196,26 @@ export class CommuteAudio {
         if (!res.ok) continue;
         const decoded = await this.ctx.decodeAudioData(await res.arrayBuffer());
         this.voiceBuffers.set(key, decoded);
-      } catch {
-        // Ignore offline/missing
-      }
+      } catch {}
     }
   }
 
   playVoice(key, { force = false } = {}) {
     if (this.mode !== 'full' || !this.ctx || !this.unlocked) return;
     const now = performance.now();
-    if (!force && now - this.lastVoiceAt < 2800) return;
+    if (!force && now - this.lastVoiceAt < 2600) return;
     const buffer = this.voiceBuffers.get(key);
     if (!buffer) return;
     this.lastVoiceAt = now;
 
     const activeEntry = this.bgmDeck.get(this.currentZone);
     if (activeEntry && !activeEntry.audio.paused) {
-      this._fadeAudio(activeEntry, 0.14, 200, false);
+      this._fadeAudio(activeEntry, 0.12, 180, false);
       setTimeout(() => {
         if (this.mode === 'full' && this.currentZone >= 0 && !document.hidden) {
-          this._fadeAudio(activeEntry, 0.3, 650, false);
+          this._fadeAudio(activeEntry, 0.27, 650, false);
         }
-      }, Math.min(2800, buffer.duration * 1000 + 180));
+      }, Math.min(2800, buffer.duration * 1000 + 160));
     }
 
     const src = this.ctx.createBufferSource();
@@ -219,7 +224,68 @@ export class CommuteAudio {
     src.start();
   }
 
-  // ==================== CONTINUOUS RAIL SLIDE SFX ====================
+  // ==================== SIGNIFICANT TACTILE ARCADE SFX ====================
+
+  playUiTap(high = false) {
+    if (this.mode === 'mute' || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    const base = high ? 660 : 440;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.055);
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
+
+  /**
+   * Unmistakable Maglev Rail Launch Whoosh when one-swipe fires a 1..4 cell glide!
+   */
+  playSlideLaunch(steps = 1) {
+    if (this.mode === 'mute' || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.11 + Math.min(steps, 4) * 0.045;
+
+    // 1. Sweeping pneumatic rail whoosh
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.4;
+      bp.frequency.setValueAtTime(420, now);
+      bp.frequency.exponentialRampToValueAtTime(1950 + steps * 260, now + dur * 0.7);
+      bp.frequency.exponentialRampToValueAtTime(750, now + dur);
+
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.01, now);
+      ng.gain.linearRampToValueAtTime(0.45, now + 0.025);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      n.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      n.start(now);
+      n.stop(now + dur + 0.02);
+    }
+
+    // 2. Smooth rising magnetic hum
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(170, now);
+    osc.frequency.exponentialRampToValueAtTime(340 + steps * 65, now + dur);
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
 
   updateGlide(speedPxPerSec) {
     if (this.mode === 'mute' || !this.ctx || !this.noiseBuffer) return;
@@ -228,162 +294,186 @@ export class CommuteAudio {
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       src.loop = true;
-
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.Q.value = 3.2;
-      filter.frequency.setValueAtTime(520, now);
-
+      filter.Q.value = 2.6;
+      filter.frequency.setValueAtTime(600, now);
       const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.001, now);
-
       src.connect(filter);
       filter.connect(gain);
       gain.connect(this.sfxGain);
       src.start(now);
-
       this.glideSrc = src;
       this.glideFilter = filter;
       this.glideGain = gain;
       this.glideActive = true;
     }
-
-    const norm = Math.min(1, Math.abs(speedPxPerSec) / 900);
-    this.glideFilter.frequency.setTargetAtTime(420 + norm * 1650, now, 0.03);
-    this.glideGain.gain.setTargetAtTime(norm * 0.22, now, 0.03);
+    const norm = Math.min(1, Math.abs(speedPxPerSec) / 750);
+    this.glideFilter.frequency.setTargetAtTime(520 + norm * 2100, now, 0.025);
+    this.glideGain.gain.setTargetAtTime(norm * 0.36, now, 0.025);
   }
 
   stopGlide() {
     if (!this.glideActive || !this.ctx) return;
     const now = this.ctx.currentTime;
     try {
-      this.glideGain.gain.setTargetAtTime(0.0001, now, 0.025);
+      this.glideGain.gain.setTargetAtTime(0.0001, now, 0.02);
       const src = this.glideSrc;
       setTimeout(() => {
         try { src.stop(); } catch {}
-      }, 90);
+      }, 85);
     } catch {}
     this.glideActive = false;
   }
 
   /**
-   * Tactile mechanical switchboard detent click at EVERY cell notch crossed while sliding!
+   * Fat, crisp mechanical switchboard detent CLACK at every cell notch crossed!
    */
   playDetentClick(stepCount = 1, hasMatchPreview = false) {
     if (this.mode === 'mute' || !this.ctx) return;
     const now = this.ctx.currentTime;
 
-    // 1. Crisp wooden/ceramic click transient
-    const clickOsc = this.ctx.createOscillator();
-    const clickGain = this.ctx.createGain();
-    clickOsc.type = 'triangle';
-    const pitch = 780 + Math.min(stepCount, 5) * 75;
-    clickOsc.frequency.setValueAtTime(pitch, now);
-    clickOsc.frequency.exponentialRampToValueAtTime(190, now + 0.026);
-    clickGain.gain.setValueAtTime(0.32, now);
-    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
-    clickOsc.connect(clickGain);
-    clickGain.connect(this.sfxGain);
-    clickOsc.start(now);
-    clickOsc.stop(now + 0.035);
+    // 1. Punchy ceramic snap transient
+    const snap = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    snap.type = 'triangle';
+    const topPitch = 980 + Math.min(stepCount, 5) * 110;
+    snap.frequency.setValueAtTime(topPitch, now);
+    snap.frequency.exponentialRampToValueAtTime(210, now + 0.032);
+    sg.gain.setValueAtTime(0.55, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+    snap.connect(sg);
+    sg.connect(this.sfxGain);
+    snap.start(now);
+    snap.stop(now + 0.045);
 
-    // 2. Micro noise burst for tactile rail friction
+    // 2. Low-mid mechanical housing thock
+    const body = this.ctx.createOscillator();
+    const bg = this.ctx.createGain();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(230 + stepCount * 16, now);
+    body.frequency.exponentialRampToValueAtTime(95, now + 0.04);
+    bg.gain.setValueAtTime(0.38, now);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    body.connect(bg);
+    bg.connect(this.sfxGain);
+    body.start(now);
+    body.stop(now + 0.055);
+
+    // 3. Crisp filtered click transient
     if (this.noiseBuffer) {
       const n = this.ctx.createBufferSource();
       n.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.value = 2400;
+      bp.frequency.value = 2800;
       const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.2, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+      ng.gain.setValueAtTime(0.34, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.026);
       n.connect(bp);
       bp.connect(ng);
       ng.connect(this.sfxGain);
       n.start(now);
-      n.stop(now + 0.025);
+      n.stop(now + 0.03);
     }
 
-    // 3. Crystalline magnetic alignment ping if this notch forms a valid match!
+    // 4. Radiant crystal alignment chime when a match locks in!
     if (hasMatchPreview) {
-      const chime = this.ctx.createOscillator();
-      const cg = this.ctx.createGain();
-      chime.type = 'sine';
-      chime.frequency.setValueAtTime(880, now);
-      chime.frequency.exponentialRampToValueAtTime(1174.66, now + 0.09);
-      cg.gain.setValueAtTime(0.16, now);
-      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-      chime.connect(cg);
-      cg.connect(this.sfxGain);
-      chime.start(now);
-      chime.stop(now + 0.15);
+      [880, 1318.51].forEach((freq, idx) => {
+        const ch = this.ctx.createOscillator();
+        const cg = this.ctx.createGain();
+        ch.type = 'sine';
+        ch.frequency.setValueAtTime(freq, now + idx * 0.02);
+        cg.gain.setValueAtTime(0.24, now + idx * 0.02);
+        cg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        ch.connect(cg);
+        cg.connect(this.sfxGain);
+        ch.start(now + idx * 0.02);
+        ch.stop(now + 0.18);
+      });
     }
   }
 
   /**
-   * Deep satisfying magnetic lock-in snap when releasing a valid match
+   * Chesty magnetic lock-in KA-CHINK slam on valid release!
    */
   playSnapLock() {
     if (this.mode === 'mute' || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const thud = this.ctx.createOscillator();
-    const tg = this.ctx.createGain();
-    thud.type = 'sine';
-    thud.frequency.setValueAtTime(170, now);
-    thud.frequency.exponentialRampToValueAtTime(58, now + 0.09);
-    tg.gain.setValueAtTime(0.42, now);
-    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-    thud.connect(tg);
-    tg.connect(this.sfxGain);
-    thud.start(now);
-    thud.stop(now + 0.12);
+
+    // Sub-bass impact punch
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(145, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+    sg.gain.setValueAtTime(0.7, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    sub.connect(sg);
+    sg.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 0.15);
+
+    // Metallic latch click + harmonic ping
+    const latch = this.ctx.createOscillator();
+    const lg = this.ctx.createGain();
+    latch.type = 'triangle';
+    latch.frequency.setValueAtTime(1174.66, now);
+    latch.frequency.exponentialRampToValueAtTime(587.33, now + 0.08);
+    lg.gain.setValueAtTime(0.32, now);
+    lg.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    latch.connect(lg);
+    lg.connect(this.sfxGain);
+    latch.start(now);
+    latch.stop(now + 0.11);
   }
 
   /**
-   * Elastic spring-back whoop when releasing a non-matching glide (zero cost)
+   * Expressive elastic bounce-back when a swipe has no match (0 moves lost)
    */
   playSnapBack() {
     if (this.mode === 'mute' || !this.ctx) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(340, now);
-    osc.frequency.exponentialRampToValueAtTime(155, now + 0.12);
-    gain.gain.setValueAtTime(0.18, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-    osc.connect(gain);
-    gain.connect(this.sfxGain);
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(360, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.14);
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(g);
+    g.connect(this.sfxGain);
     osc.start(now);
-    osc.stop(now + 0.14);
+    osc.stop(now + 0.17);
   }
 
   /**
-   * Metallic bolted clank when trying to slide a Signal-Locked track
+   * Heavy armored metallic CLANK when trying to slide a Signal-Locked rail
    */
   playRailBlocked() {
     if (this.mode === 'mute' || !this.ctx) return;
     const now = this.ctx.currentTime;
-    [130, 196].forEach((freq) => {
+    [135, 202, 311].forEach((freq, i) => {
       const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'square';
+      const g = this.ctx.createGain();
+      osc.type = i === 0 ? 'sawtooth' : 'square';
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 600;
+      lp.frequency.value = 780;
       osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.12, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      g.gain.setValueAtTime(0.24, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
       osc.connect(lp);
-      lp.connect(gain);
-      gain.connect(this.sfxGain);
+      lp.connect(g);
+      g.connect(this.sfxGain);
       osc.start(now);
-      osc.stop(now + 0.09);
+      osc.stop(now + 0.12);
     });
   }
 
   /**
-   * Sequential harmonic marimba/glass pop during domino tile clear
+   * Juicy 3-layer arcade jewel pop (glass bell + octave shimmer + warm sub pop)
    */
   playTilePop(index = 0, wave = 1) {
     if (this.mode === 'mute' || !this.ctx) return;
@@ -391,34 +481,74 @@ export class CommuteAudio {
     const scaleIdx = Math.min(SCALE.length - 1, (wave - 1) * 2 + index);
     const freq = SCALE[scaleIdx];
 
-    // Fundamental warm ceramic bell
+    // 1. Main crystal marimba tone
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, now);
-    osc.frequency.exponentialRampToValueAtTime(freq * 1.015, now + 0.14);
-    g.gain.setValueAtTime(0.24, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.frequency.setValueAtTime(freq * 0.96, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.02, now + 0.04);
+    g.gain.setValueAtTime(0.42, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
     osc.connect(g);
     g.connect(this.sfxGain);
     osc.start(now);
-    osc.stop(now + 0.24);
+    osc.stop(now + 0.27);
 
-    // Sparkle overtone
+    // 2. Bright harmonic sparkle overtone
     const over = this.ctx.createOscillator();
     const og = this.ctx.createGain();
     over.type = 'triangle';
     over.frequency.setValueAtTime(freq * 2, now);
-    og.gain.setValueAtTime(0.09, now);
-    og.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    og.gain.setValueAtTime(0.2, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     over.connect(og);
     og.connect(this.sfxGain);
     over.start(now);
-    over.stop(now + 0.12);
+    over.stop(now + 0.15);
+
+    // 3. Punchy low pop bubble
+    const pop = this.ctx.createOscillator();
+    const pg = this.ctx.createGain();
+    pop.type = 'sine';
+    pop.frequency.setValueAtTime(190, now);
+    pop.frequency.exponentialRampToValueAtTime(65, now + 0.06);
+    pg.gain.setValueAtTime(0.34, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    pop.connect(pg);
+    pg.connect(this.sfxGain);
+    pop.start(now);
+    pop.stop(now + 0.08);
   }
 
   /**
-   * Crisp physical ceramic landing tick as falling tiles bounce into slots
+   * Bold arcade power-chord stinger on x2, x3, x4+ cascade waves!
+   */
+  playComboStinger(wave = 2) {
+    if (this.mode === 'mute' || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const chords = {
+      2: [587.33, 739.99, 880.0],
+      3: [659.25, 880.0, 1174.66],
+      4: [739.99, 987.77, 1174.66, 1479.98],
+    };
+    const notes = chords[Math.min(4, Math.max(2, wave))];
+    notes.forEach((freq, i) => {
+      const t = now + i * 0.032;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.26, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.38);
+    });
+  }
+
+  /**
+   * Crisp physical ceramic landing clack as falling cores bounce into slots
    */
   playDropTick(col = 0) {
     if (this.mode === 'mute' || !this.ctx) return;
@@ -426,45 +556,60 @@ export class CommuteAudio {
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'triangle';
-    const base = 260 + col * 28;
+    const base = 290 + col * 34;
     osc.frequency.setValueAtTime(base, now);
-    osc.frequency.exponentialRampToValueAtTime(110, now + 0.032);
-    g.gain.setValueAtTime(0.15, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    osc.frequency.exponentialRampToValueAtTime(105, now + 0.038);
+    g.gain.setValueAtTime(0.3, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
     osc.connect(g);
     g.connect(this.sfxGain);
     osc.start(now);
-    osc.stop(now + 0.045);
+    osc.stop(now + 0.052);
   }
 
   /**
-   * High-speed Express Train laser sweep across a full row/col
+   * Massive Express Railgun Beam Blast!
    */
   playBeamBlast() {
     if (this.mode === 'mute' || !this.ctx) return;
     const now = this.ctx.currentTime;
+
+    // Laser sweep
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'sawtooth';
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.Q.value = 2.0;
-    filter.frequency.setValueAtTime(320, now);
-    filter.frequency.exponentialRampToValueAtTime(3400, now + 0.14);
-    filter.frequency.exponentialRampToValueAtTime(600, now + 0.34);
-    osc.frequency.setValueAtTime(180, now);
-    osc.frequency.exponentialRampToValueAtTime(720, now + 0.22);
-    g.gain.setValueAtTime(0.24, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    filter.Q.value = 1.8;
+    filter.frequency.setValueAtTime(300, now);
+    filter.frequency.exponentialRampToValueAtTime(4200, now + 0.14);
+    filter.frequency.exponentialRampToValueAtTime(520, now + 0.38);
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.24);
+    g.gain.setValueAtTime(0.46, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
     osc.connect(filter);
     filter.connect(g);
     g.connect(this.sfxGain);
     osc.start(now);
-    osc.stop(now + 0.38);
+    osc.stop(now + 0.44);
+
+    // Sub boom underneath
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(130, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.26);
+    sg.gain.setValueAtTime(0.65, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    sub.connect(sg);
+    sg.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 0.32);
   }
 
   /**
-   * Deep magnetic 3x3 Junction Hub detonation boom
+   * Deep cinematic 3x3 Junction Hub Explosion!
    */
   playHubBoom() {
     if (this.mode === 'mute' || !this.ctx) return;
@@ -472,37 +617,38 @@ export class CommuteAudio {
     const sub = this.ctx.createOscillator();
     const sg = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(140, now);
-    sub.frequency.exponentialRampToValueAtTime(36, now + 0.28);
-    sg.gain.setValueAtTime(0.45, now);
-    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    sub.frequency.setValueAtTime(165, now);
+    sub.frequency.exponentialRampToValueAtTime(32, now + 0.34);
+    sg.gain.setValueAtTime(0.8, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
     sub.connect(sg);
     sg.connect(this.sfxGain);
     sub.start(now);
-    sub.stop(now + 0.34);
+    sub.stop(now + 0.4);
 
     this.playLockShatter();
   }
 
   /**
-   * Sparkling Prism lightning chord across the whole board
+   * Euphoric Prism Core Lightning Harp Storm!
    */
   playPrismStorm() {
     if (this.mode === 'mute' || !this.ctx) return;
     const now = this.ctx.currentTime;
-    [587.33, 739.99, 880.0, 1174.66, 1479.98].forEach((freq, i) => {
-      const t = now + i * 0.045;
+    [587.33, 739.99, 880.0, 1174.66, 1479.98, 1760.0].forEach((freq, i) => {
+      const t = now + i * 0.04;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.type = 'sine';
+      osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, t);
-      g.gain.setValueAtTime(0.2, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+      g.gain.setValueAtTime(0.32, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
       osc.connect(g);
       g.connect(this.sfxGain);
       osc.start(t);
-      osc.stop(t + 0.48);
+      osc.stop(t + 0.5);
     });
+    this.playHubBoom();
   }
 
   playLockShatter() {
@@ -512,33 +658,33 @@ export class CommuteAudio {
     n.buffer = this.noiseBuffer;
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(2200, now);
-    bp.frequency.exponentialRampToValueAtTime(700, now + 0.16);
+    bp.frequency.setValueAtTime(2600, now);
+    bp.frequency.exponentialRampToValueAtTime(620, now + 0.22);
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.36, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    g.gain.setValueAtTime(0.6, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     n.connect(bp);
     bp.connect(g);
     g.connect(this.sfxGain);
     n.start(now);
-    n.stop(now + 0.2);
+    n.stop(now + 0.26);
   }
 
   playStationChime() {
     if (this.mode === 'mute' || !this.ctx) return;
     const now = this.ctx.currentTime;
     [587.33, 739.99, 880.0, 1174.66].forEach((freq, i) => {
-      const t = now + i * 0.1;
+      const t = now + i * 0.095;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.type = 'sine';
+      osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, t);
-      g.gain.setValueAtTime(0.22, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.44);
+      g.gain.setValueAtTime(0.34, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
       osc.connect(g);
       g.connect(this.sfxGain);
       osc.start(t);
-      osc.stop(t + 0.46);
+      osc.stop(t + 0.5);
     });
   }
 

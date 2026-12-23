@@ -1,16 +1,16 @@
-import { GRID_SIZE, mod } from './engine.js?v=2.2';
-import { CORE_TYPES } from './stations.js?v=2.2';
+import { GRID_SIZE, mod } from './engine.js?v=3.0';
+import { CORE_TYPES } from './stations.js?v=3.0';
 
 /**
- * 60 FPS HTML5 Canvas Physics & Tactile Visual Engine for Commute Attack
+ * 60 FPS AAA Studio Tile & Physics Canvas Renderer for Commute Attack
  *
- * Delivers genuine tactile satisfaction:
- * - True 1:1 continuous finger-tracked toroidal row/column gliding (wrapping smoothly across edges!)
- * - Spring-damper snap & elastic snap-back physics
- * - Live electric plasma preview tethers & tile glow while thumb holds a matching alignment
- * - Sequential domino burst particles, shockwave rings, Express laser beams, Hub detonations & floating scores
- * - Real gravity acceleration + damped elastic landing bounce for falling replacement cores
- * - Renders transparent Nano Banana 3 emblems on Express, Hub, and Prism special cores
+ * 10x Visual Fidelity Upgrades:
+ * - Renders bespoke Nano Banana 3 transparent RGBA 3D glass-enamel & titanium jewel sprites
+ * - Live diagonal glass sheen specular sweeps across tiles
+ * - Real-time velocity-based squash-and-stretch deformation during slides & gravity bounces
+ * - Smooth animated multi-notch Smart One-Swipe glides with synchronized detent clicks at every cell crossed
+ * - Illuminated machined rail track channels + edge LED indicators + luminous motion streaks
+ * - Additive-blended rotating plasma halos & Nano Banana 3 crests on Special Cores
  */
 
 export class RailBoardRenderer {
@@ -21,23 +21,24 @@ export class RailBoardRenderer {
     this.audio = audio;
 
     this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    this.size = 360;
-    this.pad = 10;
-    this.gap = 8;
-    this.cellStep = 68;
-    this.tileSize = 60;
+    this.size = 370;
+    this.pad = 12;
+    this.gap = 7;
+    this.cellStep = 70;
+    this.tileSize = 63;
 
-    // Live interactive drag state
-    this.drag = null; // { axis, index, offsetPx, snapDelta, previewMatches, blockedShake }
-    this.springSnap = null; // { axis, index, offsetPx, targetPx, vel, onDone }
+    // Interactive & scripted slide states
+    this.drag = null; // { axis, index, offsetPx, snapDelta, previewMatches }
+    this.springSnap = null; // { axis, index, offsetPx, targetPx, vel, lastNotch, onNotch, onDone }
+    this.bounceBack = null; // { axis, index, peakPx, startMs, durationMs, onDone }
 
-    // Animated board state during wave resolution
-    this.displayGrid = null; // When null, renders live engine.grid
-    this.poppingMap = new Map(); // "r,c" -> { startMs, delayMs, color, special }
-    this.fallingList = []; // { id, col, yPx, targetYPx, vy, bounced, tile }
-    this.spawnGlowMap = new Map(); // "r,c" -> startMs
+    // Animated cascade state
+    this.displayGrid = null;
+    this.poppingMap = new Map();
+    this.fallingList = [];
+    this.spawnGlowMap = new Map();
 
-    // Particle & VFX pools
+    // Rich VFX pools
     this.particles = [];
     this.rings = [];
     this.beams = [];
@@ -45,7 +46,22 @@ export class RailBoardRenderer {
     this.shakeAmp = 0;
     this.hitStopUntil = 0;
 
-    // Preload Nano Banana 3 transparent special core emblems
+    // Preload Nano Banana 3 High-Fidelity 3D RGBA Tile Sprites!
+    this.tileSprites = {};
+    const spriteUrls = {
+      0: '/assets/art/tile_cyan.png?v=3.0',
+      1: '/assets/art/tile_amber.png?v=3.0',
+      2: '/assets/art/tile_coral.png?v=3.0',
+      3: '/assets/art/tile_violet.png?v=3.0',
+      lock: '/assets/art/tile_lock.png?v=3.0',
+    };
+    for (const [k, url] of Object.entries(spriteUrls)) {
+      const img = new Image();
+      img.src = url;
+      this.tileSprites[k] = img;
+    }
+
+    // Preload Nano Banana 3 Transparent Special Core Emblems
     this.emblems = {};
     const emblemUrls = {
       'beam-h': '/assets/art/emblem_256.png',
@@ -68,12 +84,12 @@ export class RailBoardRenderer {
 
   resize() {
     const rect = this.canvas.getBoundingClientRect();
-    const s = Math.max(240, Math.floor(Math.min(rect.width || 360, rect.height || 360)));
+    const s = Math.max(260, Math.floor(Math.min(rect.width || 370, rect.height || 370)));
     this.size = s;
     this.canvas.width = Math.round(s * this.dpr);
     this.canvas.height = Math.round(s * this.dpr);
-    this.pad = Math.round(s * 0.028);
-    this.gap = Math.round(s * 0.022);
+    this.pad = Math.round(s * 0.032);
+    this.gap = Math.round(s * 0.018);
     const inner = s - this.pad * 2;
     this.tileSize = (inner - this.gap * (GRID_SIZE - 1)) / GRID_SIZE;
     this.cellStep = this.tileSize + this.gap;
@@ -90,45 +106,46 @@ export class RailBoardRenderer {
     const rect = this.canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    const c = Math.floor((x - this.pad) / this.cellStep);
-    const r = Math.floor((y - this.pad) / this.cellStep);
-    if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return null;
+    const c = Math.max(0, Math.min(GRID_SIZE - 1, Math.floor((x - this.pad) / this.cellStep)));
+    const r = Math.max(0, Math.min(GRID_SIZE - 1, Math.floor((y - this.pad) / this.cellStep)));
+    if (x < 0 || x > rect.width || y < 0 || y > rect.height) return null;
     return { r, c, x, y };
   }
 
-  triggerShake(amount = 6) {
+  triggerShake(amount = 7) {
     this.shakeAmp = Math.max(this.shakeAmp, amount);
   }
 
-  triggerHitStop(ms = 34) {
+  triggerHitStop(ms = 36) {
     this.hitStopUntil = performance.now() + ms;
   }
 
-  spawnBurst(r, c, colorIdx, count = 14, speedScale = 1) {
+  spawnBurst(r, c, colorIdx, count = 18, speedScale = 1) {
     const pos = this.cellToXY(r, c);
     const cx = pos.x + this.tileSize / 2;
     const cy = pos.y + this.tileSize / 2;
-    const palette = colorIdx >= 0 ? CORE_TYPES[colorIdx] : { fillTop: '#fbbf24', fillBot: '#f59e0b' };
+    const palette = colorIdx >= 0 ? CORE_TYPES[colorIdx] : { fillTop: '#fde047', fillBot: '#f59e0b' };
 
     for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
-      const spd = (110 + Math.random() * 240) * speedScale;
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+      const spd = (120 + Math.random() * 290) * speedScale;
       this.particles.push({
-        x: cx + (Math.random() - 0.5) * 14,
-        y: cy + (Math.random() - 0.5) * 14,
+        x: cx + (Math.random() - 0.5) * 16,
+        y: cy + (Math.random() - 0.5) * 16,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 45,
-        size: 3 + Math.random() * 4.5,
+        vy: Math.sin(ang) * spd - 55,
+        size: 3.2 + Math.random() * 5.2,
         color: i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? palette.fillTop : palette.fillBot,
         life: 1,
-        decay: 1.9 + Math.random() * 1.1,
+        decay: 1.7 + Math.random() * 1.1,
+        spark: i % 2 === 0,
       });
     }
     this.rings.push({
       x: cx,
       y: cy,
-      r: this.tileSize * 0.25,
-      maxR: this.tileSize * 1.15 * speedScale,
+      r: this.tileSize * 0.22,
+      maxR: this.tileSize * 1.35 * speedScale,
       color: palette.fillTop,
       life: 1,
     });
@@ -157,33 +174,52 @@ export class RailBoardRenderer {
   }
 
   /**
-   * Smoothly spring-animate the dragged row/col back to 0 or forward to its snapped notch!
+   * Spring-damper track glide with live detent-notch callbacks as cells fly past!
    */
-  animateTrackSpring(axis, index, fromPx, toPx, onDone, initialVel = 0) {
+  animateTrackSpring(axis, index, fromPx, toPx, onDone, initialVel = 0, onNotch = null) {
     this.drag = null;
+    this.bounceBack = null;
     this.springSnap = {
       axis,
       index,
       offsetPx: fromPx,
       targetPx: toPx,
-      vel: Math.max(-1400, Math.min(1400, initialVel)),
+      vel: Math.max(-1800, Math.min(1800, initialVel)),
+      lastNotch: Math.round(fromPx / this.cellStep),
+      onNotch,
       onDone,
     };
   }
 
   /**
-   * Play full multi-wave cascade choreography (sequential domino pops -> beams/hubs -> gravity bounce drops!)
+   * Expressive elastic bounce when a casual one-swipe has no match in that direction (0 move cost!)
+   */
+  animateRejectBounce(axis, index, fromPx, dir, onDone) {
+    this.drag = null;
+    this.springSnap = null;
+    this.bounceBack = {
+      axis,
+      index,
+      fromPx,
+      peakPx: dir * this.cellStep * 0.56,
+      startMs: performance.now(),
+      durationMs: 260,
+      onDone,
+    };
+  }
+
+  /**
+   * Multi-wave domino burst + special core blast + gravity elastic bounce drop choreography!
    */
   async playCascadeWaves(preWaveGrid, waves, callbacks = {}) {
     let workingGrid = preWaveGrid.map((row) => row.map((t) => (t ? { ...t } : null)));
     this.displayGrid = workingGrid;
 
     for (const wave of waves) {
-      // 1. Sequential Domino Ignition & Pop Phase
       const now = performance.now();
       this.poppingMap.clear();
       wave.clearedCells.forEach((cell, idx) => {
-        const delay = Math.min(idx * 26, 180);
+        const delay = Math.min(idx * 24, 170);
         this.poppingMap.set(`${cell.r},${cell.c}`, {
           startMs: now,
           delayMs: delay,
@@ -193,53 +229,50 @@ export class RailBoardRenderer {
         setTimeout(() => {
           if (cell.locked) {
             this.audio.playLockShatter();
-            this.spawnBurst(cell.r, cell.c, -1, 18, 1.25);
+            this.spawnBurst(cell.r, cell.c, -1, 22, 1.35);
           } else {
             this.audio.playTilePop(idx, wave.wave);
-            this.spawnBurst(cell.r, cell.c, cell.color, 11, wave.wave >= 2 ? 1.2 : 1.0);
+            this.spawnBurst(cell.r, cell.c, cell.color, 15, wave.wave >= 2 ? 1.28 : 1.08);
           }
-        }, delay + 35);
+        }, delay + 28);
       });
 
-      // Fire Express Beams, Junction Hubs, and Prism Storms!
+      if (wave.wave >= 2) {
+        this.audio.playComboStinger(wave.wave);
+        this.triggerShake(Math.min(13, 5 + wave.wave * 2.5));
+      }
+
       if (wave.beamsFired.length > 0) {
         this.audio.playBeamBlast();
-        this.triggerShake(9);
-        this.triggerHitStop(36);
+        this.triggerShake(10);
+        this.triggerHitStop(38);
         for (const b of wave.beamsFired) this.spawnBeam(b.axis, b.index, b.color);
       }
       if (wave.hubsFired.length > 0) {
         this.audio.playHubBoom();
-        this.triggerShake(11);
-        this.triggerHitStop(42);
-        for (const h of wave.hubsFired) this.spawnBurst(h.r, h.c, h.color, 28, 1.75);
+        this.triggerShake(12);
+        this.triggerHitStop(44);
+        for (const h of wave.hubsFired) this.spawnBurst(h.r, h.c, h.color, 34, 1.85);
       }
       if (wave.prismsFired.length > 0) {
         this.audio.playPrismStorm();
-        this.triggerShake(13);
-        this.triggerHitStop(48);
-        for (const p of wave.prismsFired) this.spawnBurst(p.r, p.c, p.color, 34, 2.0);
+        this.triggerShake(14);
+        this.triggerHitStop(50);
+        for (const p of wave.prismsFired) this.spawnBurst(p.r, p.c, p.color, 42, 2.15);
       }
 
-      if (wave.wave >= 2) {
-        this.triggerShake(Math.min(12, 4 + wave.wave * 2.5));
-      }
-
-      // Floating wave score at centroid of cleared cells
       if (wave.clearedCells.length > 0) {
         const avgR = wave.clearedCells.reduce((s, x) => s + x.r, 0) / wave.clearedCells.length;
         const avgC = wave.clearedCells.reduce((s, x) => s + x.c, 0) / wave.clearedCells.length;
-        const label = wave.wave >= 2 ? `+${wave.points}  ×${wave.wave}!` : `+${wave.points}`;
+        const label = wave.wave >= 2 ? `+${wave.points} ×${wave.wave}!` : `+${wave.points}`;
         this.spawnFloatingScore(avgR, avgC, label, wave.wave >= 2);
       }
 
       if (callbacks.onWaveStart) callbacks.onWaveStart(wave);
 
-      // Wait for domino pops to complete
-      await this._wait(240);
+      await this._wait(230);
       this.poppingMap.clear();
 
-      // Remove cleared cells and insert newly forged Special Cores with a radiant glow pop
       for (const cell of wave.clearedCells) {
         workingGrid[cell.r][cell.c] = null;
       }
@@ -247,12 +280,11 @@ export class RailBoardRenderer {
       for (const sp of wave.spawnedSpecials) {
         workingGrid[sp.r][sp.c] = { ...sp.tile };
         this.spawnGlowMap.set(`${sp.r},${sp.c}`, performance.now());
-        this.spawnBurst(sp.r, sp.c, sp.tile.color, 18, 1.35);
+        this.spawnBurst(sp.r, sp.c, sp.tile.color, 22, 1.45);
       }
 
-      // 2. Gravity Acceleration & Elastic Bounce Drop Phase!
+      // Gravity Drop with Damped Squash-Bounce Landing!
       const droppingIds = new Set(wave.drops.map((d) => d.id));
-      // Build static layer without the dropping tiles
       const staticGrid = wave.gridAfter.map((row) =>
         row.map((t) => (t && droppingIds.has(t.id) ? null : t ? { ...t } : null))
       );
@@ -264,20 +296,20 @@ export class RailBoardRenderer {
         toR: d.toR,
         yPx: this.pad + d.fromR * this.cellStep,
         targetYPx: this.pad + d.toR * this.cellStep,
-        vy: 140 + Math.random() * 70,
+        vy: 170 + Math.random() * 80,
         bounced: false,
         settled: false,
+        squash: 0,
         tile: d.tile,
       }));
 
-      // Wait until all falling tiles bounce & settle into place!
       await this._waitForDrops();
       workingGrid = wave.gridAfter.map((row) => row.map((t) => (t ? { ...t } : null)));
       this.displayGrid = workingGrid;
       this.fallingList = [];
 
       if (wave.wave < waves.length) {
-        await this._wait(95);
+        await this._wait(85);
       }
     }
 
@@ -303,7 +335,7 @@ export class RailBoardRenderer {
     });
   }
 
-  // ==================== MAIN 60 FPS RENDER LOOP ====================
+  // ==================== 60 FPS PHYSICS & RENDER LOOP ====================
 
   _loop(now) {
     if (!this.running) return;
@@ -311,38 +343,60 @@ export class RailBoardRenderer {
     this.lastFrame = now;
 
     if (now >= this.hitStopUntil) {
-      this._updatePhysics(rawDt);
+      this._updatePhysics(rawDt, now);
     }
     this._render(now);
     requestAnimationFrame(this._loop);
   }
 
-  _updatePhysics(dt) {
-    // Spring-damper track snap
+  _updatePhysics(dt, now) {
+    // Reject elastic bounce animation
+    if (this.bounceBack) {
+      const b = this.bounceBack;
+      const t = Math.min(1, (now - b.startMs) / b.durationMs);
+      if (t >= 1) {
+        const done = b.onDone;
+        this.bounceBack = null;
+        if (done) done();
+      }
+    }
+
+    // Spring-damper slide animation (handles both 1:1 release snap AND Smart One-Swipe multi-cell glides!)
     if (this.springSnap) {
       const s = this.springSnap;
-      const force = (s.targetPx - s.offsetPx) * 420;
-      const damp = s.vel * 26;
+      const stiffness = 340;
+      const damping = 23;
+      const force = (s.targetPx - s.offsetPx) * stiffness;
+      const damp = s.vel * damping;
       s.vel += (force - damp) * dt;
       s.offsetPx += s.vel * dt;
-      if (Math.abs(s.targetPx - s.offsetPx) < 0.7 && Math.abs(s.vel) < 12) {
+
+      const curNotch = Math.round(s.offsetPx / this.cellStep);
+      if (curNotch !== s.lastNotch) {
+        s.lastNotch = curNotch;
+        if (s.onNotch) s.onNotch(curNotch);
+      }
+
+      if (Math.abs(s.targetPx - s.offsetPx) < 0.8 && Math.abs(s.vel) < 16) {
         const done = s.onDone;
         this.springSnap = null;
         if (done) done();
       }
     }
 
-    // Gravity + damped bounce for falling tiles
-    const gravity = 3600;
+    // Gravity + squash-and-stretch elastic bounce for falling tiles
+    const gravity = 3900;
     for (const f of this.fallingList) {
+      if (f.squash > 0.01) f.squash *= Math.pow(0.001, dt);
       if (f.settled) continue;
       f.vy += gravity * dt;
       f.yPx += f.vy * dt;
       if (f.yPx >= f.targetYPx) {
         f.yPx = f.targetYPx;
-        if (!f.bounced && f.vy > 280) {
+        if (!f.bounced && f.vy > 260) {
           f.bounced = true;
-          f.vy = -f.vy * 0.24; // Crisp tactile ceramic bounce!
+          f.squash = 0.22; // Juicy squash impact!
+          f.vy = -f.vy * 0.23;
           this.audio.playDropTick(f.col);
         } else {
           f.vy = 0;
@@ -354,42 +408,55 @@ export class RailBoardRenderer {
     // Particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
-      p.vy += 420 * dt;
+      p.vy += 480 * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 0.96;
+      p.vx *= 0.955;
       p.life -= p.decay * dt;
       if (p.life <= 0) this.particles.splice(i, 1);
     }
 
-    // Shockwave rings
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const rg = this.rings[i];
-      rg.life -= 2.8 * dt;
+      rg.life -= 2.6 * dt;
       rg.r += (rg.maxR - rg.r) * 10 * dt;
       if (rg.life <= 0) this.rings.splice(i, 1);
     }
 
-    // Express laser beams
     for (let i = this.beams.length - 1; i >= 0; i--) {
-      this.beams[i].life -= 2.7 * dt;
+      this.beams[i].life -= 2.5 * dt;
       if (this.beams[i].life <= 0) this.beams.splice(i, 1);
     }
 
-    // Floating score popups
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const fl = this.floats[i];
-      fl.y -= 42 * dt;
-      fl.life -= 1.15 * dt;
+      fl.y -= 48 * dt;
+      fl.life -= 1.05 * dt;
       if (fl.life <= 0) this.floats.splice(i, 1);
     }
 
-    // Screen shake decay
-    if (this.shakeAmp > 0.1) {
-      this.shakeAmp *= Math.pow(0.001, dt);
-    } else {
-      this.shakeAmp = 0;
+    if (this.shakeAmp > 0.1) this.shakeAmp *= Math.pow(0.0008, dt);
+    else this.shakeAmp = 0;
+  }
+
+  _getActiveTrack(now) {
+    if (this.drag) return { ...this.drag, speed: 0 };
+    if (this.springSnap) return { ...this.springSnap, speed: this.springSnap.vel };
+    if (this.bounceBack) {
+      const b = this.bounceBack;
+      const t = Math.min(1, (now - b.startMs) / b.durationMs);
+      // Out to peak (0..0.42), elastic spring back to 0 (0.42..1)
+      let off;
+      if (t < 0.42) {
+        const u = t / 0.42;
+        off = b.fromPx + (b.peakPx - b.fromPx) * (1 - Math.pow(1 - u, 2));
+      } else {
+        const u = (t - 0.42) / 0.58;
+        off = b.peakPx * Math.cos(u * Math.PI * 0.5) * (1 - u * 0.25);
+      }
+      return { axis: b.axis, index: b.index, offsetPx: off, speed: 300, previewMatches: [] };
     }
+    return null;
   }
 
   _render(now) {
@@ -402,49 +469,65 @@ export class RailBoardRenderer {
     ctx.scale(this.dpr, this.dpr);
     ctx.clearRect(0, 0, this.size, this.size);
 
-    // Subtle board recoil shake
     if (this.shakeAmp > 0.2) {
-      const sx = (Math.random() - 0.5) * this.shakeAmp * 2;
-      const sy = (Math.random() - 0.5) * this.shakeAmp * 2;
-      ctx.translate(sx, sy);
+      ctx.translate(
+        (Math.random() - 0.5) * this.shakeAmp * 2,
+        (Math.random() - 0.5) * this.shakeAmp * 2
+      );
     }
 
-    // 1. Recessed Anodized Rail Slots
-    const activeTrack = this.drag || this.springSnap;
+    const activeTrack = this._getActiveTrack(now);
+
+    // 1. Machined Rail Track Channels & Glowing Active Track Groove
+    if (activeTrack) {
+      ctx.save();
+      const grad =
+        activeTrack.axis === 'row'
+          ? ctx.createLinearGradient(0, 0, this.size, 0)
+          : ctx.createLinearGradient(0, 0, 0, this.size);
+      grad.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
+      grad.addColorStop(0.5, 'rgba(56, 189, 248, 0.24)');
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0.08)');
+      ctx.fillStyle = grad;
+      if (activeTrack.axis === 'row') {
+        const y = this.pad + activeTrack.index * this.cellStep - 3;
+        this._drawRoundedRect(4, y, this.size - 8, this.tileSize + 6, 14);
+      } else {
+        const x = this.pad + activeTrack.index * this.cellStep - 3;
+        this._drawRoundedRect(x, 4, this.tileSize + 6, this.size - 8, 14);
+      }
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Recessed Dark Machined Bays
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
         const { x, y } = this.cellToXY(r, c);
-        const onActiveTrack =
+        const onTrack =
           activeTrack &&
           ((activeTrack.axis === 'row' && activeTrack.index === r) ||
             (activeTrack.axis === 'col' && activeTrack.index === c));
-        this._drawRoundedRect(x, y, this.tileSize, this.tileSize, 12);
-        ctx.fillStyle = onActiveTrack ? '#132036' : '#0a101c';
+        this._drawRoundedRect(x + 1, y + 1, this.tileSize - 2, this.tileSize - 2, 13);
+        ctx.fillStyle = onTrack ? 'rgba(14, 29, 52, 0.85)' : 'rgba(6, 10, 19, 0.82)';
         ctx.fill();
-        ctx.strokeStyle = onActiveTrack ? 'rgba(56, 189, 248, 0.38)' : 'rgba(148, 163, 184, 0.12)';
-        ctx.lineWidth = onActiveTrack ? 1.5 : 1;
+        ctx.strokeStyle = onTrack ? 'rgba(125, 211, 252, 0.42)' : 'rgba(148, 163, 184, 0.1)';
+        ctx.lineWidth = onTrack ? 1.5 : 1;
         ctx.stroke();
-
-        // Subtle center rail rivet dot
-        ctx.beginPath();
-        ctx.arc(x + this.tileSize / 2, y + this.tileSize / 2, 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = onActiveTrack ? 'rgba(56, 189, 248, 0.35)' : 'rgba(148, 163, 184, 0.1)';
-        ctx.fill();
       }
     }
 
-    // Clip tiles cleanly to the inner rail chassis so wrapped rows glide seamlessly at the borders!
+    // Clip sliding tiles cleanly at the machined inner bezel so toroidal wrap is razor-sharp!
     ctx.save();
-    this._drawRoundedRect(this.pad - 2, this.pad - 2, this.size - this.pad * 2 + 4, this.size - this.pad * 2 + 4, 14);
+    this._drawRoundedRect(this.pad - 3, this.pad - 3, this.size - this.pad * 2 + 6, this.size - this.pad * 2 + 6, 15);
     ctx.clip();
 
-    // Preview matched coordinates (in post-snap coordinates!)
     const previewSet = new Set();
-    if (this.drag?.previewMatches?.length) {
-      for (const m of this.drag.previewMatches) previewSet.add(`${m.r},${m.c}`);
+    if (activeTrack?.previewMatches?.length) {
+      for (const m of activeTrack.previewMatches) previewSet.add(`${m.r},${m.c}`);
     }
 
-    // 2. Draw Static & Toroidally Sliding Tiles
+    // 2. Render Studio-Polished Tiles (with Velocity Stretch & Toroidal Wrapping)
     const trackSpan = GRID_SIZE * this.cellStep;
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
@@ -456,28 +539,42 @@ export class RailBoardRenderer {
           ((activeTrack.axis === 'row' && activeTrack.index === r) ||
             (activeTrack.axis === 'col' && activeTrack.index === c));
 
-        // Pop animation scale/alpha
-        let scale = 1;
+        let scaleX = 1;
+        let scaleY = 1;
         let alpha = 1;
+
         const pop = this.poppingMap.get(`${r},${c}`);
         if (pop) {
           const elapsed = now - pop.startMs - pop.delayMs;
           if (elapsed > 0) {
-            const t = Math.min(1, elapsed / 180);
-            scale = t < 0.35 ? 1 + t * 0.65 : Math.max(0, 1.23 - (t - 0.35) * 1.9);
+            const t = Math.min(1, elapsed / 175);
+            const s = t < 0.35 ? 1 + t * 0.72 : Math.max(0, 1.25 - (t - 0.35) * 1.95);
+            scaleX = s;
+            scaleY = s;
             alpha = Math.max(0, 1 - t * 1.15);
           }
         }
         const spawnStart = this.spawnGlowMap.get(`${r},${c}`);
         if (spawnStart) {
-          const t = Math.min(1, (now - spawnStart) / 260);
-          scale = 0.5 + 0.5 * (1 + Math.sin(t * Math.PI) * 0.25);
+          const t = Math.min(1, (now - spawnStart) / 280);
+          const s = 0.45 + 0.55 * (1 + Math.sin(t * Math.PI) * 0.28);
+          scaleX = s;
+          scaleY = s;
         }
 
         const base = this.cellToXY(r, c);
         if (isSliding) {
           const off = activeTrack.offsetPx;
-          // Compute wrapped primary position + edge twin for seamless continuous loop
+          // Subtle kinetic velocity stretch along slide axis!
+          const stretch = Math.min(0.08, Math.abs(activeTrack.speed || 0) / 14000);
+          if (activeTrack.axis === 'row') {
+            scaleX *= 1 + stretch;
+            scaleY *= 1 - stretch * 0.5;
+          } else {
+            scaleY *= 1 + stretch;
+            scaleX *= 1 - stretch * 0.5;
+          }
+
           const rawCoord = (activeTrack.axis === 'row' ? c : r) * this.cellStep + off;
           const wrapped = mod(rawCoord, trackSpan);
           const snappedDelta = Math.round(off / this.cellStep);
@@ -492,94 +589,129 @@ export class RailBoardRenderer {
           for (const coord of positions) {
             const drawX = activeTrack.axis === 'row' ? this.pad + coord : base.x;
             const drawY = activeTrack.axis === 'col' ? this.pad + coord : base.y;
-            this._drawTile(tile, drawX, drawY, highlighted ? 1.05 : scale, alpha, highlighted, now);
+            this._drawTile(
+              tile,
+              drawX,
+              drawY,
+              highlighted ? scaleX * 1.06 : scaleX,
+              highlighted ? scaleY * 1.06 : scaleY,
+              alpha,
+              highlighted,
+              now,
+              r + c
+            );
           }
         } else {
           const highlighted = previewSet.has(`${r},${c}`);
-          this._drawTile(tile, base.x, base.y, highlighted ? 1.06 : scale, alpha, highlighted, now);
+          this._drawTile(
+            tile,
+            base.x,
+            base.y,
+            highlighted ? scaleX * 1.06 : scaleX,
+            highlighted ? scaleY * 1.06 : scaleY,
+            alpha,
+            highlighted,
+            now,
+            r + c
+          );
         }
       }
     }
 
-    // 3. Draw Gravity-Falling Tiles
+    // 3. Falling Gravity Tiles with Landing Squash!
     for (const f of this.fallingList) {
       const drawX = this.pad + f.col * this.cellStep;
-      this._drawTile(f.tile, drawX, f.yPx, 1, 1, false, now);
+      const sx = 1 + f.squash * 0.85;
+      const sy = 1 - f.squash * 0.65;
+      this._drawTile(f.tile, drawX, f.yPx, sx, sy, 1, false, now, f.col + f.toR);
     }
 
-    // 4. Live Electric Plasma Arcs connecting preview matches while thumb holds!
-    if (this.drag?.previewMatches?.length >= 3) {
-      this._drawPreviewArcs(this.drag.previewMatches, now);
+    // 4. Electric Plasma Match Preview Tethers
+    if (activeTrack?.previewMatches?.length >= 3) {
+      this._drawPreviewArcs(activeTrack.previewMatches, now);
     }
 
-    // 5. Express Laser Beams
+    // 5. Blazing Express Train Laser Beams
     for (const b of this.beams) {
       ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = Math.max(0, b.life);
-      const thick = this.tileSize * (0.35 + 0.55 * b.life);
-      ctx.shadowBlur = 24;
+      const thick = this.tileSize * (0.38 + 0.65 * b.life);
+      ctx.shadowBlur = 28;
       ctx.shadowColor = b.color;
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = b.color;
       if (b.axis === 'row') {
         const cy = this.pad + b.index * this.cellStep + this.tileSize / 2;
         ctx.fillRect(0, cy - thick / 2, this.size, thick);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, cy - thick * 0.22, this.size, thick * 0.44);
       } else {
         const cx = this.pad + b.index * this.cellStep + this.tileSize / 2;
         ctx.fillRect(cx - thick / 2, 0, thick, this.size);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(cx - thick * 0.22, 0, thick * 0.44, this.size);
       }
       ctx.restore();
     }
 
     ctx.restore(); // End board clip
 
-    // 6. Shockwave Rings
+    // 6. Expanding Shockwave Rings
     for (const rg of this.rings) {
       ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.beginPath();
       ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
       ctx.strokeStyle = rg.color;
-      ctx.globalAlpha = Math.max(0, rg.life * 0.85);
-      ctx.lineWidth = 3.5 * rg.life;
+      ctx.globalAlpha = Math.max(0, rg.life * 0.9);
+      ctx.lineWidth = 4 * rg.life;
       ctx.stroke();
       ctx.restore();
     }
 
-    // 7. Ceramic Spark Particles
+    // 7. Sparkling Crystal Shards & Ember Particles
     for (const p of this.particles) {
       ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = Math.max(0, p.life);
       ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
-      ctx.fill();
+      if (p.spark) {
+        ctx.translate(p.x, p.y);
+        ctx.rotate(Math.atan2(p.vy, p.vx));
+        ctx.fillRect(-p.size * 1.1, -p.size * 0.32, p.size * 2.2, p.size * 0.64);
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
-    // 8. Floating Score Popups
+    // 8. Bold Arcade Floating Score Popups
     for (const fl of this.floats) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, Math.max(0, fl.life * 1.4));
-      ctx.font = `${fl.big ? 800 : 700} ${fl.big ? 20 : 15}px 'JetBrains Mono', monospace`;
+      ctx.font = `800 ${fl.big ? 23 : 16}px 'Space Grotesk', sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(6, 12, 22, 0.9)';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(4, 9, 18, 0.92)';
       ctx.strokeText(fl.text, fl.x, fl.y);
       ctx.fillStyle = fl.big ? '#fde047' : '#ffffff';
       ctx.fillText(fl.text, fl.x, fl.y);
       ctx.restore();
     }
 
-    // 9. Guided Opening Visual Arrow (Row 2 -> Slide Right!)
-    if (engine.tutorialActive && !this.drag && !this.springSnap) {
+    // 9. Animated Opening Swipe Indicator on Row 2
+    if (engine.tutorialActive && !activeTrack) {
       this._drawTutorialArrow(now);
     }
 
     ctx.restore();
   }
 
-  _drawTile(tile, x, y, scale, alpha, highlighted, now) {
-    if (alpha <= 0.01 || scale <= 0.02) return;
+  _drawTile(tile, x, y, scaleX, scaleY, alpha, highlighted, now, phaseOffset) {
+    if (alpha <= 0.01 || scaleX <= 0.02 || scaleY <= 0.02) return;
     const ctx = this.ctx;
     const s = this.tileSize;
     const cx = x + s / 2;
@@ -588,143 +720,117 @@ export class RailBoardRenderer {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.translate(cx, cy);
-    ctx.scale(scale, scale);
+    ctx.scale(scaleX, scaleY);
 
-    const half = s / 2;
-    const r = 12;
+    const spriteKey = tile.locked ? 'lock' : tile.color;
+    const sprite = this.tileSprites[spriteKey];
+    const theme = tile.locked ? { fillTop: '#fbbf24', glow: 'rgba(251,191,36,0.55)' } : CORE_TYPES[tile.color] || CORE_TYPES[0];
 
-    if (tile.locked) {
-      // Bolted metallic Signal Lock tile
-      this._drawRoundedRect(-half, -half + 3, s, s, r);
-      ctx.fillStyle = '#090d16';
-      ctx.fill();
+    // Soft contact drop shadow inside recessed bay
+    ctx.save();
+    ctx.shadowColor = highlighted ? '#ffffff' : tile.special ? theme.glow : 'rgba(0, 0, 0, 0.65)';
+    ctx.shadowBlur = highlighted ? 22 : tile.special ? 18 : 10;
+    ctx.shadowOffsetY = highlighted ? 0 : 4;
 
-      this._drawRoundedRect(-half, -half, s, s - 3, r);
-      const grad = ctx.createLinearGradient(0, -half, 0, half);
-      grad.addColorStop(0, '#334155');
-      grad.addColorStop(1, '#1e293b');
-      ctx.fillStyle = grad;
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Hazard diagonal stripes + lock glyph
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = `800 ${Math.round(s * 0.36)}px 'Space Grotesk', sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('⛨', 0, -2);
-      ctx.font = `700 ${Math.round(s * 0.14)}px 'JetBrains Mono', monospace`;
-      ctx.fillText('LOCK', 0, s * 0.28);
-      ctx.restore();
-      return;
-    }
-
-    const theme = CORE_TYPES[tile.color] || CORE_TYPES[0];
-
-    if (highlighted || tile.special) {
-      ctx.shadowBlur = highlighted ? 22 : 14;
-      ctx.shadowColor = highlighted ? '#ffffff' : theme.glow;
-    }
-
-    // 3D Keycap Bottom Rim Depth
-    this._drawRoundedRect(-half, -half + 4, s, s - 4, r);
-    ctx.fillStyle = theme.rim;
-    ctx.fill();
-
-    // Main Tactile Ceramic Top Cap
-    this._drawRoundedRect(-half, -half, s, s - 4, r);
-    const capGrad = ctx.createLinearGradient(0, -half, 0, half);
-    if (tile.special === 'prism') {
-      capGrad.addColorStop(0, '#ffffff');
-      capGrad.addColorStop(0.5, theme.fillTop);
-      capGrad.addColorStop(1, '#c084fc');
+    if (sprite && sprite.complete && sprite.naturalWidth > 0) {
+      // Draw bespoke Nano Banana 3 studio RGBA 3D tile sprite (slightly oversized to fill bay lushly!)
+      const drawS = s * 1.07;
+      ctx.drawImage(sprite, -drawS / 2, -drawS / 2, drawS, drawS);
     } else {
-      capGrad.addColorStop(0, theme.fillTop);
-      capGrad.addColorStop(1, theme.fillBot);
+      // Ultra-clean fallback while sprite decodes on first millisecond
+      this._drawRoundedRect(-s / 2, -s / 2, s, s, 13);
+      ctx.fillStyle = theme.fillTop;
+      ctx.fill();
     }
-    ctx.fillStyle = capGrad;
-    ctx.fill();
+    ctx.restore();
 
-    // Crisp Top Glass Bevel Highlight
-    ctx.shadowBlur = 0;
-    this._drawRoundedRect(-half + 1.5, -half + 1.5, s - 3, s - 7, r - 1.5);
-    ctx.strokeStyle = highlighted ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.42)';
-    ctx.lineWidth = highlighted ? 2.4 : 1.2;
-    ctx.stroke();
+    // Subtle animated glass specular sheen wave sweeping diagonally across tiles!
+    const sweepCycle = ((now * 0.00055 + phaseOffset * 0.14) % 4.5);
+    if (sweepCycle < 0.75) {
+      const p = sweepCycle / 0.75;
+      ctx.save();
+      this._drawRoundedRect(-s * 0.45, -s * 0.45, s * 0.9, s * 0.9, 11);
+      ctx.clip();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.24 * Math.sin(p * Math.PI);
+      const sx = -s + p * s * 2;
+      const g = ctx.createLinearGradient(sx, -s / 2, sx + s * 0.4, s / 2);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.5, 'rgba(255,255,255,0.9)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(-s / 2, -s / 2, s, s);
+      ctx.restore();
+    }
 
-    // Special Core Emblem (Nano Banana 3 Transparent RGBA Asset!) or Crisp Geometric Transit Symbol
+    // Highlighted match rim pulse
+    if (highlighted) {
+      ctx.save();
+      this._drawRoundedRect(-s * 0.47, -s * 0.47, s * 0.94, s * 0.94, 13);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.8;
+      ctx.shadowColor = '#7dd3fc';
+      ctx.shadowBlur = 14;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Special Core Supercharged Aura + Rotating Halo + Nano Banana 3 Crest!
     if (tile.special) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const pulse = 0.92 + Math.sin(now * 0.008) * 0.1;
+
+      // Rotating energy ring
+      ctx.save();
+      ctx.rotate(now * 0.0022);
+      ctx.strokeStyle = tile.special === 'prism' ? '#ffffff' : theme.fillTop;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.41 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
       const emblem = this.emblems[tile.special];
       if (emblem && emblem.complete && emblem.naturalWidth > 0) {
-        ctx.save();
-        const pulse = 0.88 + Math.sin(now * 0.006) * 0.08;
-        ctx.scale(pulse, pulse);
-        ctx.globalAlpha = 0.72;
-        ctx.drawImage(emblem, -s * 0.4, -s * 0.42, s * 0.8, s * 0.8);
-        ctx.restore();
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(emblem, -s * 0.38 * pulse, -s * 0.38 * pulse, s * 0.76 * pulse, s * 0.76 * pulse);
       }
-      // Clear directional/action badge on top
-      ctx.fillStyle = '#06101c';
+      ctx.restore();
+
+      // Bold jewel center emblem badge so players spot Express / Hub / Prism in 0.1s!
+      ctx.save();
+      ctx.fillStyle = 'rgba(5, 11, 22, 0.88)';
       ctx.beginPath();
-      ctx.arc(0, -2, s * 0.22, 0, Math.PI * 2);
+      ctx.arc(0, 0, s * 0.21, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
       ctx.fillStyle = '#ffffff';
-      ctx.font = `800 ${Math.round(s * 0.26)}px 'Space Grotesk', sans-serif`;
+      ctx.font = `800 ${Math.round(s * 0.25)}px 'Space Grotesk', sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const glyph =
         tile.special === 'beam-h' ? '⇄' : tile.special === 'beam-v' ? '⇅' : tile.special === 'hub' ? '◎' : '✦';
-      ctx.fillText(glyph, 0, -1);
-    } else {
-      this._drawCoreSymbol(theme.shape, theme.iconColor, s * 0.23);
+      ctx.fillText(glyph, 0, 1);
+      ctx.restore();
     }
 
     ctx.restore();
   }
 
-  _drawCoreSymbol(shape, color, radius) {
-    const ctx = this.ctx;
-    ctx.fillStyle = color;
-    ctx.globalAlpha *= 0.82;
-    ctx.beginPath();
-    if (shape === 'circle') {
-      ctx.arc(0, -2, radius * 0.92, 0, Math.PI * 2);
-    } else if (shape === 'diamond') {
-      ctx.moveTo(0, -radius * 1.15 - 2);
-      ctx.lineTo(radius * 1.05, -2);
-      ctx.lineTo(0, radius * 1.15 - 2);
-      ctx.lineTo(-radius * 1.05, -2);
-      ctx.closePath();
-    } else if (shape === 'triangle') {
-      ctx.moveTo(0, -radius * 1.1 - 2);
-      ctx.lineTo(radius * 1.08, radius * 0.88 - 2);
-      ctx.lineTo(-radius * 1.08, radius * 0.88 - 2);
-      ctx.closePath();
-    } else {
-      // Hexagon
-      for (let i = 0; i < 6; i++) {
-        const a = (Math.PI / 3) * i - Math.PI / 6;
-        const px = Math.cos(a) * radius * 1.02;
-        const py = Math.sin(a) * radius * 1.02 - 2;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-    }
-    ctx.fill();
-  }
-
   _drawPreviewArcs(matches, now) {
     const ctx = this.ctx;
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = '#ffffff';
     ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 14;
-    ctx.lineWidth = 3;
-    ctx.setLineDash([7, 6]);
-    ctx.lineDashOffset = -(now * 0.06);
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([8, 6]);
+    ctx.lineDashOffset = -(now * 0.07);
 
     for (let i = 0; i < matches.length; i++) {
       for (let j = i + 1; j < matches.length; j++) {
@@ -746,23 +852,23 @@ export class RailBoardRenderer {
   _drawTutorialArrow(now) {
     const ctx = this.ctx;
     const p = this.cellToXY(2, 0);
-    const slideX = ((now * 0.09) % this.cellStep);
+    const pulse = (Math.sin(now * 0.007) + 1) * 0.5;
     const y = p.y + this.tileSize / 2;
 
     ctx.save();
     ctx.strokeStyle = '#ffffff';
     ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 14;
-    ctx.lineWidth = 4;
+    ctx.shadowBlur = 18;
+    ctx.lineWidth = 4.5;
     ctx.lineCap = 'round';
-    const x1 = p.x + this.tileSize * 0.35 + slideX * 0.45;
-    const x2 = x1 + this.cellStep * 0.9;
+    const x1 = p.x + this.tileSize * 0.35 + pulse * 18;
+    const x2 = x1 + this.cellStep * 1.05;
     ctx.beginPath();
     ctx.moveTo(x1, y);
     ctx.lineTo(x2, y);
-    ctx.lineTo(x2 - 11, y - 9);
+    ctx.lineTo(x2 - 12, y - 10);
     ctx.moveTo(x2, y);
-    ctx.lineTo(x2 - 11, y + 9);
+    ctx.lineTo(x2 - 12, y + 10);
     ctx.stroke();
     ctx.restore();
   }
@@ -770,6 +876,10 @@ export class RailBoardRenderer {
   _drawRoundedRect(x, y, w, h, r) {
     const ctx = this.ctx;
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, w, h, r);
+    } else {
+      ctx.rect(x, y, w, h);
+    }
   }
 }

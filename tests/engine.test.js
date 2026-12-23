@@ -59,3 +59,18 @@ test('serialize and deserialize preserve RailSlideEngine state cleanly', () => {
   assert.equal(restored.overdrive, 85);
   assert.equal(restored.mode, 'daily');
 });
+
+test('Smart One-Swipe finds nearest matching stop in swipe direction and Overdrive Ultimate works', () => {
+  const eng = new RailSlideEngine({ mode: 'express', seed: 42, tutorial: true });
+  const smartRight = eng.findSmartSwipeShift('row', 2, 1);
+  assert.equal(smartRight.found, true);
+  assert.equal(smartRight.steps, 1);
+  assert.equal(smartRight.signedSteps, 1);
+
+  eng.overdrive = 100;
+  const prevMoves = eng.movesLeft;
+  const ult = eng.activateOverdriveUltimate();
+  assert.equal(ult.ok, true);
+  assert.equal(ult.addedMoves, 3);
+  assert.equal(eng.movesLeft, prevMoves + 3);
+});

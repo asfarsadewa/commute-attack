@@ -1,4 +1,4 @@
-import { STATIONS } from './stations.js?v=2.2';
+import { STATIONS } from './stations.js?v=3.0';
 
 export const GRID_SIZE = 5; // 5x5 toroidal magnetic rail switchboard
 export const NUM_COLORS = 4;
@@ -353,6 +353,27 @@ export class RailSlideEngine {
       matchedCells,
       specialsFormed,
     };
+  }
+
+  /**
+   * Smart One-Swipe: given a casual swipe direction (+1 or -1) on a row or column,
+   * automatically finds the nearest matching stop (1..4 cells ahead in that exact direction)
+   * so one thumb flick slides smoothly straight into a match without pixel-precise dragging!
+   */
+  findSmartSwipeShift(axis, index, direction) {
+    if (!this.canSlideTrack(axis, index)) {
+      return { found: false, blocked: true };
+    }
+    const dir = direction >= 0 ? 1 : -1;
+    for (let steps = 1; steps < GRID_SIZE; steps++) {
+      const signedSteps = dir * steps;
+      const shift = mod(signedSteps, GRID_SIZE);
+      const preview = this.previewSlide(axis, index, shift);
+      if (preview.valid) {
+        return { found: true, blocked: false, steps, signedSteps, shift, preview };
+      }
+    }
+    return { found: false, blocked: false };
   }
 
   /**
@@ -735,6 +756,31 @@ export class RailSlideEngine {
     }
     this.movesLeft += 4;
     return { ok: true, kind: 'moves', added: 4 };
+  }
+
+  /**
+   * Unified Arcade Overdrive Ultimate (1-tap glowing Reactor Orb!):
+   * Shatters all Signal Locks, upgrades 2 cores into Express/Hub specials,
+   * and awards +3 moves (Express/Daily) or forges a Prism Core (Zen)!
+   */
+  activateOverdriveUltimate() {
+    if (this.overdrive < 100 || this.gameOver) return { ok: false };
+    const surge = this.activateOverdriveSurge();
+    if (!surge.ok) return { ok: false };
+    let addedMoves = 0;
+    let prismPos = null;
+    if (this.mode === 'zen') {
+      const r = Math.floor(this._rand() * GRID_SIZE);
+      const c = Math.floor(this._rand() * GRID_SIZE);
+      this.grid[r][c].special = 'prism';
+      this.grid[r][c].locked = false;
+      if (this.grid[r][c].color < 0) this.grid[r][c].color = 0;
+      prismPos = { r, c };
+    } else {
+      this.movesLeft += 3;
+      addedMoves = 3;
+    }
+    return { ...surge, addedMoves, prismPos };
   }
 
   hasAnyValidSlide() {
