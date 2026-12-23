@@ -159,14 +159,14 @@ export class RailBoardRenderer {
   /**
    * Smoothly spring-animate the dragged row/col back to 0 or forward to its snapped notch!
    */
-  animateTrackSpring(axis, index, fromPx, toPx, onDone) {
+  animateTrackSpring(axis, index, fromPx, toPx, onDone, initialVel = 0) {
     this.drag = null;
     this.springSnap = {
       axis,
       index,
       offsetPx: fromPx,
       targetPx: toPx,
-      vel: 0,
+      vel: Math.max(-1400, Math.min(1400, initialVel)),
       onDone,
     };
   }

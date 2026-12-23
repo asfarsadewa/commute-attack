@@ -197,7 +197,7 @@ function bindCanvasGestures() {
     audio.unlock();
     const cell = renderer.pointToCell(e.clientX, e.clientY);
     if (!cell) return;
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
     pointerState = {
       id: e.pointerId,
       startX: e.clientX,
@@ -205,6 +205,7 @@ function bindCanvasGestures() {
       lastX: e.clientX,
       lastY: e.clientY,
       lastTime: performance.now(),
+      lastVelocity: 0,
       cell,
       axis: null,
       index: -1,
@@ -226,9 +227,9 @@ function bindCanvasGestures() {
     pointerState.lastY = e.clientY;
     pointerState.lastTime = now;
 
-    // Lock drag axis once thumb moves 9px
+    // Lock drag axis once thumb moves 8px
     if (!pointerState.axis) {
-      if (Math.max(Math.abs(dxTotal), Math.abs(dyTotal)) < 9) return;
+      if (Math.max(Math.abs(dxTotal), Math.abs(dyTotal)) < 8) return;
       if (Math.abs(dxTotal) >= Math.abs(dyTotal)) {
         pointerState.axis = 'row';
         pointerState.index = pointerState.cell.r;
@@ -246,6 +247,7 @@ function bindCanvasGestures() {
 
     const rawOffset = pointerState.axis === 'row' ? dxTotal : dyTotal;
     const velocity = (pointerState.axis === 'row' ? stepDx : stepDy) / dt;
+    pointerState.lastVelocity = pointerState.lastVelocity * 0.45 + velocity * 0.55;
 
     if (pointerState.blocked) {
       // Subtle resisted rubber-band tug on locked rails so it feels physically bolted!
@@ -294,26 +296,33 @@ function bindCanvasGestures() {
     }
 
     const fromPx = renderer.drag.offsetPx;
-    const notch = ps.blocked ? 0 : Math.round(fromPx / renderer.cellStep);
+    let notch = ps.blocked ? 0 : Math.round(fromPx / renderer.cellStep);
+    // Support quick one-thumb flicks (< half a cell distance but fast velocity!)
+    if (!ps.blocked && notch === 0 && Math.abs(fromPx) >= 16 && Math.abs(ps.lastVelocity) >= 240) {
+      notch = Math.sign(fromPx);
+    }
     const shift = mod(notch, GRID_SIZE);
 
     if (ps.blocked || shift === 0) {
-      renderer.animateTrackSpring(ps.axis, ps.index, fromPx, 0, null);
+      renderer.animateTrackSpring(ps.axis, ps.index, fromPx, 0, null, ps.lastVelocity * 0.2);
       return;
     }
 
     const preview = engine.previewSlide(ps.axis, ps.index, shift);
     if (!preview.valid) {
-      // Non-matching slide elastically springs back at ZERO move cost!
+      // Non-matching slide visibly glides with momentum, then elastically springs back at ZERO move cost!
       audio.playSnapBack();
       audio.vibrate(8);
-      renderer.animateTrackSpring(ps.axis, ps.index, fromPx, 0, null);
+      renderer.animateTrackSpring(ps.axis, ps.index, fromPx, 0, null, ps.lastVelocity * 0.32);
       return;
     }
 
-    // Valid alignment! Snap magnetically into notch, then fire full cascade choreography!
+    // Valid alignment! Glide smoothly into notch with spring physics, then fire cascade choreography!
     isResolving = true;
     const targetPx = notch * renderer.cellStep;
+    if (notch !== ps.lastNotch) {
+      audio.playDetentClick(Math.abs(notch), true);
+    }
     audio.playSnapLock();
     audio.vibrate(16);
 

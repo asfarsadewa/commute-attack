@@ -28,8 +28,13 @@ app.use(
 
 app.use(
   express.static(publicDir, {
-    maxAge: '1h',
+    maxAge: 0,
     etag: true,
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.html') || filePath.endsWith('.js') || filePath.endsWith('.css')) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      }
+    },
   })
 );
 
@@ -38,6 +43,7 @@ app.get('/healthz', (_req, res) => {
 });
 
 app.get('/{*splat}', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.sendFile(path.join(publicDir, 'index.html'));
 });
 
