@@ -1,4 +1,4 @@
-import { STATIONS } from './stations.js?v=3.0';
+import { STATIONS } from './stations.js?v=4.0';
 
 export const GRID_SIZE = 5; // 5x5 toroidal magnetic rail switchboard
 export const NUM_COLORS = 4;

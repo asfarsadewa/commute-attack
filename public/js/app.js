@@ -1,12 +1,12 @@
-import { RailSlideEngine, getDailySeed, mod, GRID_SIZE } from './engine.js?v=3.0';
-import { ZONES, STATIONS } from './stations.js?v=3.0';
-import { CommuteAudio } from './audio.js?v=3.0';
-import { RailBoardRenderer } from './renderer.js?v=3.0';
+import { RailSlideEngine, getDailySeed, mod, GRID_SIZE } from './engine.js?v=4.0';
+import { ZONES, STATIONS } from './stations.js?v=4.0';
+import { CommuteAudio } from './audio.js?v=4.0';
+import { RailBoardRenderer } from './renderer.js?v=4.0';
 
-const SAVE_KEY = 'ca_railslide_save_v3';
-const STATS_KEY = 'ca_railslide_stats_v3';
-const TUTORIAL_DONE_KEY = 'ca_railslide_tut_v3';
-const RING_CIRCUMFERENCE = 276.46; // 2 * PI * 44
+const SAVE_KEY = 'ca_railslide_save_v4';
+const STATS_KEY = 'ca_railslide_stats_v4';
+const TUTORIAL_DONE_KEY = 'ca_railslide_tut_v4';
+const RING_CIRCUMFERENCE = 219.91; // 2 * PI * 35
 
 const el = (id) => document.getElementById(id);
 
@@ -493,18 +493,18 @@ function openMenu() {
     ui.btnNewExpress.classList.remove('hidden');
   } else {
     ui.playPrimaryLabel.textContent = 'PLAY';
-    ui.playPrimarySub.textContent = '12-Station Express';
+    ui.playPrimarySub.textContent = 'Freo → Perth · 12 Stops';
     ui.btnNewExpress.classList.add('hidden');
   }
   ui.menuOverlay.classList.remove('hidden');
 }
 
 function openTicketOverlay(isVictory) {
-  ui.ticketBadge.textContent = isVictory ? 'GRAND TERMINAL ARRIVAL' : 'END OF THE LINE';
-  ui.ticketTitle.textContent = isVictory ? 'Commute Complete!' : 'Out of Moves';
+  ui.ticketBadge.textContent = isVictory ? 'PERTH UNDERGROUND ARRIVAL' : 'END OF THE LINE';
+  ui.ticketTitle.textContent = isVictory ? 'WA COMMUTE COMPLETE!' : 'OUT OF MOVES';
   ui.ticketSub.textContent = isVictory
-    ? 'All 12 stations cleared across the network.'
-    : 'Ready to hop on the next express service?';
+    ? 'All 12 Western Australia stations cleared!'
+    : 'Ready for the next Transperth express?';
 
   ui.tScore.textContent = engine.score.toLocaleString();
   ui.tCascade.textContent = `×${engine.bestCascade}`;

@@ -3,49 +3,47 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#070b14" />
+  <meta name="theme-color" content="#080d18" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Commute Attack" />
-  <title>Commute Attack</title>
+  <title>Commute Attack — WA Express</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" href="/assets/art/app-icon.png" />
   <link rel="apple-touch-icon" href="/assets/art/app-icon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;800;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=3.0" />
+  <link rel="stylesheet" href="/css/fonts.css?v=4.1" />
+  <link rel="stylesheet" href="/css/style.css?v=4.1" />
 </head>
 <body>
   <div id="app" class="game-viewport">
-    <!-- SEAMLESS SCENIC ZONE BACKDROP (melts cleanly into the deep arena) -->
+    <!-- SEAMLESS WESTERN AUSTRALIA SCENIC BACKDROP -->
     <div class="zone-backdrop" id="zoneBackdrop">
       <div class="zone-art" id="headerArtLayer"></div>
       <div class="zone-fade"></div>
     </div>
 
-    <!-- FLOATING ARCADE HUD (Zero Dashboard / CRM Boxes!) -->
+    <!-- SCULPTURAL ARCADE HUD -->
     <header class="arcade-hud">
       <div class="hud-top-bar">
-        <button class="icon-orb" id="btnAudio" type="button" aria-label="Toggle Sound">
+        <button class="sprite-orb" id="btnAudio" type="button" aria-label="Toggle Sound">
           <span id="audioIcon">♪</span>
         </button>
 
         <div class="station-crest">
-          <span class="crest-badge" id="lineCode">T1</span>
+          <span class="crest-badge" id="lineCode">F1</span>
           <div class="crest-titles">
-            <span class="crest-name" id="stationName">Suburban Dawn</span>
+            <span class="crest-name" id="stationName">Cottesloe</span>
             <div class="route-dots" id="routeDots" aria-hidden="true"></div>
           </div>
         </div>
 
-        <button class="icon-orb" id="btnMenu" type="button" aria-label="Menu">
+        <button class="sprite-orb" id="btnMenu" type="button" aria-label="Menu">
           <span>☰</span>
         </button>
       </div>
 
       <div class="hud-telemetry">
-        <div class="goal-pill" id="goalPill">
+        <div class="goal-ribbon" id="goalPill">
           <span class="goal-gem">✦</span>
           <span class="goal-text" id="objectiveGoal">Clear 24 cores</span>
           <span class="goal-count" id="objectiveCounter">0/24</span>
@@ -56,20 +54,19 @@
           <div class="arcade-score-wrap">
             <span class="arcade-score" id="scoreVal">0</span>
           </div>
-          <div class="moves-orb" id="movesBox" aria-label="Moves Left">
+          <div class="moves-dial" id="movesBox" aria-label="Moves Left">
             <span class="moves-num" id="movesVal">18</span>
           </div>
         </div>
       </div>
 
-      <!-- Station Arrival Fanfare Ribbon -->
       <div class="arrival-ribbon" id="arrivalBanner" aria-live="polite">
-        <span class="arrival-star">★ STATION CLEARED ★</span>
-        <span class="arrival-next" id="arrivalTitle">Next Stop: Bayside Crossing</span>
+        <span class="arrival-star">★ NEXT STOP REACHED ★</span>
+        <span class="arrival-next" id="arrivalTitle">Mosman Park</span>
       </div>
     </header>
 
-    <!-- DOMINANT CENTER 5x5 JEWEL RAIL ARENA -->
+    <!-- DOMINANT COHESIVE 5x5 JEWEL RAIL ARENA -->
     <main class="arena-stage" id="boardStage">
       <div class="combo-layer" id="chainToastLayer" aria-live="polite"></div>
 
@@ -78,18 +75,18 @@
       </div>
 
       <div class="swipe-whisper hidden" id="guidedHint">
-        <span>Flick the middle row right →</span>
+        <span>FLICK MIDDLE ROW RIGHT →</span>
       </div>
     </main>
 
-    <!-- PURE GAME TOY BOTTOM THUMB DOCK -->
+    <!-- PHYSICAL ARCADE BOTTOM THUMB DOCK -->
     <footer class="arcade-dock">
-      <button class="side-orb" id="btnGuide" type="button" aria-label="How to Play">?</button>
+      <button class="sprite-orb dock-orb" id="btnGuide" type="button" aria-label="How to Play">?</button>
 
-      <button class="reactor-orb" id="btnReactor" type="button" disabled aria-label="Unleash Overdrive">
+      <button class="reactor-sprite-btn" id="btnReactor" type="button" disabled aria-label="Unleash Overdrive">
+        <div class="reactor-plasma" id="reactorPlasma"></div>
         <svg class="reactor-ring" viewBox="0 0 100 100">
-          <circle class="ring-track" cx="50" cy="50" r="44"></circle>
-          <circle class="ring-fill" id="reactorRingFill" cx="50" cy="50" r="44"></circle>
+          <circle class="ring-fill" id="reactorRingFill" cx="50" cy="50" r="35"></circle>
         </svg>
         <div class="reactor-core">
           <svg class="reactor-bolt" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -99,10 +96,10 @@
         </div>
       </button>
 
-      <button class="side-orb" id="btnRestart" type="button" aria-label="Restart Ride">↺</button>
+      <button class="sprite-orb dock-orb" id="btnRestart" type="button" aria-label="Restart Ride">↺</button>
     </footer>
 
-    <!-- FULL-BLEED GAME TITLE POSTER SCREEN (Zero SaaS Pricing Cards!) -->
+    <!-- FULL-BLEED WESTERN AUSTRALIA GAME TITLE POSTER -->
     <section class="title-screen" id="menuOverlay">
       <div class="title-poster-art"></div>
       <div class="title-poster-vignette"></div>
@@ -110,104 +107,111 @@
       <div class="title-content">
         <div class="title-emblem-wrap">
           <img class="title-icon" src="/assets/art/app-icon.png" alt="" />
-          <h1 class="game-logo">COMMUTE<br /><span>ATTACK</span></h1>
-          <p class="game-tagline">One-thumb magnetic rail cascades</p>
+          <h1 class="game-logo">
+            <span class="logo-top">COMMUTE</span>
+            <span class="logo-bot">ATTACK</span>
+          </h1>
+          <p class="game-tagline">WESTERN AUSTRALIA RAIL EXPRESS</p>
         </div>
 
         <div class="title-actions">
-          <button class="play-hero-btn" id="btnPlayPrimary" type="button">
+          <button class="sprite-play-btn" id="btnPlayPrimary" type="button">
             <span class="play-btn-label" id="playPrimaryLabel">PLAY</span>
-            <span class="play-btn-sub" id="playPrimarySub">12-Station Express</span>
+            <span class="play-btn-sub" id="playPrimarySub">Freo → Perth · 12 Stops</span>
           </button>
 
-          <button class="text-link-btn hidden" id="btnNewExpress" type="button">Start Fresh Ride</button>
+          <button class="text-link-btn hidden" id="btnNewExpress" type="button">START FRESH RIDE</button>
 
           <div class="mode-chips">
-            <button class="mode-chip" id="btnStartDaily" type="button">
-              <span>✦</span> Daily Track
+            <button class="sprite-chip-btn" id="btnStartDaily" type="button">
+              <span>✦ DAILY</span>
             </button>
-            <button class="mode-chip" id="btnStartZen" type="button">
-              <span>∞</span> Zen Flow
+            <button class="sprite-chip-btn" id="btnStartZen" type="button">
+              <span>∞ ZEN FLOW</span>
             </button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- VISUAL MINI-GUIDE MODAL -->
+    <!-- VISUAL ARCADE GUIDE DIALOG -->
     <section class="modal-backdrop hidden" id="guideOverlay">
       <div class="game-dialog">
         <div class="dialog-head">
-          <h2>How to Play</h2>
-          <button class="close-orb" id="btnCloseGuide" type="button" aria-label="Close">✕</button>
+          <h2>HOW TO RIDE</h2>
+          <button class="sprite-orb tiny-orb" id="btnCloseGuide" type="button" aria-label="Close">✕</button>
         </div>
         <div class="guide-cards">
           <div class="g-row">
             <span class="g-icon">👆</span>
             <div>
-              <strong>One Quick Swipe</strong>
-              <p>Flick any row or column — the rail auto-glides straight into the nearest match! Non-matches bounce back free.</p>
+              <strong>ONE QUICK FLICK</strong>
+              <p>Flick any row or column — the rail auto-glides into the nearest match! Non-matches bounce back free.</p>
             </div>
           </div>
           <div class="g-row">
             <span class="g-icon">⇄</span>
             <div>
-              <strong>4 in a Row → Express Beam</strong>
-              <p>Matches 4 to forge a laser core that blasts an entire rail.</p>
+              <strong>4 IN A ROW → EXPRESS BEAM</strong>
+              <p>Forges a laser core that blasts an entire rail across the board.</p>
             </div>
           </div>
           <div class="g-row">
             <span class="g-icon">◎</span>
             <div>
-              <strong>2×2 Square → Junction Hub</strong>
-              <p>Detonates a 3×3 shockwave and shatters nearby Signal Locks.</p>
+              <strong>2×2 SQUARE → JUNCTION HUB</strong>
+              <p>Unleashes a 3×3 shockwave and shatters nearby Signal Locks.</p>
             </div>
           </div>
           <div class="g-row">
             <span class="g-icon">⚡</span>
             <div>
-              <strong>Overdrive Reactor</strong>
-              <p>Tap the glowing bottom orb at 100% to shatter locks, spawn specials &amp; grab bonus moves!</p>
+              <strong>OVERDRIVE REACTOR</strong>
+              <p>Tap the glowing bottom core at 100% to shatter locks, spawn specials &amp; add bonus moves!</p>
             </div>
           </div>
         </div>
-        <button class="play-hero-btn compact" id="btnGuidePlay" type="button">GOT IT!</button>
+        <button class="sprite-play-btn compact" id="btnGuidePlay" type="button">
+          <span class="play-btn-label">LET'S ROLL!</span>
+        </button>
       </div>
     </section>
 
-    <!-- RUN COMPLETE / TRANSIT TICKET CELEBRATION -->
+    <!-- RUN COMPLETE CELEBRATION -->
     <section class="modal-backdrop hidden" id="ticketOverlay">
       <div class="game-dialog ticket-dialog">
         <span class="ticket-kicker" id="ticketBadge">END OF THE LINE</span>
-        <h2 class="ticket-headline" id="ticketTitle">Service Complete!</h2>
-        <p class="ticket-flavor" id="ticketSub">Great run across the network.</p>
+        <h2 class="ticket-headline" id="ticketTitle">RIDE COMPLETE!</h2>
+        <p class="ticket-flavor" id="ticketSub">All aboard across Western Australia.</p>
 
         <div class="ticket-score-hero" id="tScore">0</div>
 
         <div class="ticket-pills">
           <div class="t-pill">
             <span class="tp-val" id="tCascade">×1</span>
-            <span class="tp-lbl">Best Chain</span>
+            <span class="tp-lbl">BEST CHAIN</span>
           </div>
           <div class="t-pill">
             <span class="tp-val" id="tCleared">0</span>
-            <span class="tp-lbl">Cleared</span>
+            <span class="tp-lbl">CLEARED</span>
           </div>
           <div class="t-pill">
             <span class="tp-val" id="tStations">1/12</span>
-            <span class="tp-lbl">Stop</span>
+            <span class="tp-lbl">STOP</span>
           </div>
         </div>
 
-        <button class="play-hero-btn compact" id="btnReplay" type="button">NEXT TRAIN</button>
+        <button class="sprite-play-btn compact" id="btnReplay" type="button">
+          <span class="play-btn-label">NEXT TRAIN</span>
+        </button>
         <div class="mode-chips" style="margin-top: 10px;">
-          <button class="mode-chip" id="btnShareTicket" type="button">Share Score</button>
-          <button class="mode-chip" id="btnTicketMenu" type="button">Title Screen</button>
+          <button class="sprite-chip-btn" id="btnShareTicket" type="button">SHARE</button>
+          <button class="sprite-chip-btn" id="btnTicketMenu" type="button">TITLE</button>
         </div>
       </div>
     </section>
   </div>
 
-  <script type="module" src="/js/app.js?v=3.0"></script>
+  <script type="module" src="/js/app.js?v=4.0"></script>
 </body>
 </html>

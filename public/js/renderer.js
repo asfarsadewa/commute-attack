@@ -1,16 +1,11 @@
-import { GRID_SIZE, mod } from './engine.js?v=3.0';
-import { CORE_TYPES } from './stations.js?v=3.0';
+import { GRID_SIZE, mod } from './engine.js?v=4.0';
+import { CORE_TYPES } from './stations.js?v=4.0';
 
 /**
  * 60 FPS AAA Studio Tile & Physics Canvas Renderer for Commute Attack
- *
- * 10x Visual Fidelity Upgrades:
- * - Renders bespoke Nano Banana 3 transparent RGBA 3D glass-enamel & titanium jewel sprites
- * - Live diagonal glass sheen specular sweeps across tiles
- * - Real-time velocity-based squash-and-stretch deformation during slides & gravity bounces
- * - Smooth animated multi-notch Smart One-Swipe glides with synchronized detent clicks at every cell crossed
- * - Illuminated machined rail track channels + edge LED indicators + luminous motion streaks
- * - Additive-blended rotating plasma halos & Nano Banana 3 crests on Special Cores
+ * - Tight, cohesive edge-to-edge Nano Banana 3 jewel mosaic (zero dead black trenches!)
+ * - Warm brushed metallic rail substrate with subtle per-tile ambient glow & continuous track grooves
+ * - Diagonal glass-sheen sweeps, velocity squash-and-stretch, and Bungee arcade score popups
  */
 
 export class RailBoardRenderer {
@@ -21,24 +16,21 @@ export class RailBoardRenderer {
     this.audio = audio;
 
     this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    this.size = 370;
-    this.pad = 12;
-    this.gap = 7;
-    this.cellStep = 70;
-    this.tileSize = 63;
+    this.size = 380;
+    this.pad = 6;
+    this.gap = 2;
+    this.cellStep = 73;
+    this.tileSize = 71;
 
-    // Interactive & scripted slide states
-    this.drag = null; // { axis, index, offsetPx, snapDelta, previewMatches }
-    this.springSnap = null; // { axis, index, offsetPx, targetPx, vel, lastNotch, onNotch, onDone }
-    this.bounceBack = null; // { axis, index, peakPx, startMs, durationMs, onDone }
+    this.drag = null;
+    this.springSnap = null;
+    this.bounceBack = null;
 
-    // Animated cascade state
     this.displayGrid = null;
     this.poppingMap = new Map();
     this.fallingList = [];
     this.spawnGlowMap = new Map();
 
-    // Rich VFX pools
     this.particles = [];
     this.rings = [];
     this.beams = [];
@@ -46,14 +38,13 @@ export class RailBoardRenderer {
     this.shakeAmp = 0;
     this.hitStopUntil = 0;
 
-    // Preload Nano Banana 3 High-Fidelity 3D RGBA Tile Sprites!
     this.tileSprites = {};
     const spriteUrls = {
-      0: '/assets/art/tile_cyan.png?v=3.0',
-      1: '/assets/art/tile_amber.png?v=3.0',
-      2: '/assets/art/tile_coral.png?v=3.0',
-      3: '/assets/art/tile_violet.png?v=3.0',
-      lock: '/assets/art/tile_lock.png?v=3.0',
+      0: '/assets/art/tile_cyan.png?v=4.1',
+      1: '/assets/art/tile_amber.png?v=4.1',
+      2: '/assets/art/tile_coral.png?v=4.1',
+      3: '/assets/art/tile_violet.png?v=4.1',
+      lock: '/assets/art/tile_lock.png?v=4.1',
     };
     for (const [k, url] of Object.entries(spriteUrls)) {
       const img = new Image();
@@ -61,7 +52,6 @@ export class RailBoardRenderer {
       this.tileSprites[k] = img;
     }
 
-    // Preload Nano Banana 3 Transparent Special Core Emblems
     this.emblems = {};
     const emblemUrls = {
       'beam-h': '/assets/art/emblem_256.png',
@@ -84,12 +74,13 @@ export class RailBoardRenderer {
 
   resize() {
     const rect = this.canvas.getBoundingClientRect();
-    const s = Math.max(260, Math.floor(Math.min(rect.width || 370, rect.height || 370)));
+    const s = Math.max(260, Math.floor(Math.min(rect.width || 380, rect.height || 380)));
     this.size = s;
     this.canvas.width = Math.round(s * this.dpr);
     this.canvas.height = Math.round(s * this.dpr);
-    this.pad = Math.round(s * 0.032);
-    this.gap = Math.round(s * 0.018);
+    // Ultra-tight precision mosaic spacing — eliminates dead black trenches!
+    this.pad = Math.max(4, Math.round(s * 0.015));
+    this.gap = Math.max(1, Math.round(s * 0.004));
     const inner = s - this.pad * 2;
     this.tileSize = (inner - this.gap * (GRID_SIZE - 1)) / GRID_SIZE;
     this.cellStep = this.tileSize + this.gap;
@@ -691,11 +682,11 @@ export class RailBoardRenderer {
     for (const fl of this.floats) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, Math.max(0, fl.life * 1.4));
-      ctx.font = `800 ${fl.big ? 23 : 16}px 'Space Grotesk', sans-serif`;
+      ctx.font = `400 ${fl.big ? 24 : 17}px 'Bungee', 'Oxanium', sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 5;
-      ctx.strokeStyle = 'rgba(4, 9, 18, 0.92)';
+      ctx.strokeStyle = 'rgba(10, 8, 22, 0.94)';
       ctx.strokeText(fl.text, fl.x, fl.y);
       ctx.fillStyle = fl.big ? '#fde047' : '#ffffff';
       ctx.fillText(fl.text, fl.x, fl.y);
@@ -733,8 +724,8 @@ export class RailBoardRenderer {
     ctx.shadowOffsetY = highlighted ? 0 : 4;
 
     if (sprite && sprite.complete && sprite.naturalWidth > 0) {
-      // Draw bespoke Nano Banana 3 studio RGBA 3D tile sprite (slightly oversized to fill bay lushly!)
-      const drawS = s * 1.07;
+      // Flush-trimmed Nano Banana 3 studio jewel sprites fit edge-to-edge cleanly!
+      const drawS = s * 0.99;
       ctx.drawImage(sprite, -drawS / 2, -drawS / 2, drawS, drawS);
     } else {
       // Ultra-clean fallback while sprite decodes on first millisecond
