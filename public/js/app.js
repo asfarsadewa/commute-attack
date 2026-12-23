@@ -1,7 +1,7 @@
-import { RailSlideEngine, getDailySeed, mod, GRID_SIZE } from './engine.js';
-import { ZONES, STATIONS } from './stations.js';
-import { CommuteAudio } from './audio.js';
-import { RailBoardRenderer } from './renderer.js';
+import { RailSlideEngine, getDailySeed, mod, GRID_SIZE } from './engine.js?v=2.2';
+import { ZONES, STATIONS } from './stations.js?v=2.2';
+import { CommuteAudio } from './audio.js?v=2.2';
+import { RailBoardRenderer } from './renderer.js?v=2.2';
 
 const SAVE_KEY = 'ca_railslide_save_v2';
 const STATS_KEY = 'ca_railslide_stats_v2';

@@ -30,7 +30,11 @@ body {
   font-family: var(--font-display);
   user-select: none;
   -webkit-user-select: none;
-  touch-action: none;
+  touch-action: manipulation;
+}
+
+button {
+  touch-action: manipulation;
 }
 
 body {
