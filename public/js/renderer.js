@@ -44,7 +44,7 @@ export class RailBoardRenderer {
       1: '/assets/art/tile_amber.png?v=4.1',
       2: '/assets/art/tile_coral.png?v=4.1',
       3: '/assets/art/tile_violet.png?v=4.1',
-      lock: '/assets/art/tile_lock.png?v=4.1',
+      lock: '/assets/art/tile_lock.png?v=4.2',
     };
     for (const [k, url] of Object.entries(spriteUrls)) {
       const img = new Image();
@@ -735,23 +735,45 @@ export class RailBoardRenderer {
     }
     ctx.restore();
 
-    // Subtle animated glass specular sheen wave sweeping diagonally across tiles!
-    const sweepCycle = ((now * 0.00055 + phaseOffset * 0.14) % 4.5);
-    if (sweepCycle < 0.75) {
-      const p = sweepCycle / 0.75;
+    // Skip glossy gemstone sheen on locked industrial iron tiles; add pulsing crimson lock border instead!
+    if (tile.locked) {
+      const alertPulse = 0.55 + Math.sin(now * 0.0065) * 0.35;
       ctx.save();
-      this._drawRoundedRect(-s * 0.45, -s * 0.45, s * 0.9, s * 0.9, 11);
-      ctx.clip();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.24 * Math.sin(p * Math.PI);
-      const sx = -s + p * s * 2;
-      const g = ctx.createLinearGradient(sx, -s / 2, sx + s * 0.4, s / 2);
-      g.addColorStop(0, 'rgba(255,255,255,0)');
-      g.addColorStop(0.5, 'rgba(255,255,255,0.9)');
-      g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(-s / 2, -s / 2, s, s);
+      this._drawRoundedRect(-s * 0.46, -s * 0.46, s * 0.92, s * 0.92, 10);
+      ctx.strokeStyle = `rgba(255, 68, 88, ${alertPulse.toFixed(2)})`;
+      ctx.lineWidth = 2.6;
+      ctx.shadowColor = '#ff2a44';
+      ctx.shadowBlur = 12;
+      ctx.stroke();
+
+      // 4 crisp pulsing red warning studs in the corners
+      const off = s * 0.36;
+      ctx.fillStyle = `rgba(255, 92, 108, ${Math.min(1, alertPulse + 0.25).toFixed(2)})`;
+      for (const [bx, by] of [[-off, -off], [off, -off], [-off, off], [off, off]]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, 3.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
+    } else {
+      // Subtle animated glass specular sheen wave sweeping diagonally across playable jewel tiles!
+      const sweepCycle = (now * 0.00055 + phaseOffset * 0.14) % 4.5;
+      if (sweepCycle < 0.75) {
+        const p = sweepCycle / 0.75;
+        ctx.save();
+        this._drawRoundedRect(-s * 0.45, -s * 0.45, s * 0.9, s * 0.9, 11);
+        ctx.clip();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.24 * Math.sin(p * Math.PI);
+        const sx = -s + p * s * 2;
+        const g = ctx.createLinearGradient(sx, -s / 2, sx + s * 0.4, s / 2);
+        g.addColorStop(0, 'rgba(255,255,255,0)');
+        g.addColorStop(0.5, 'rgba(255,255,255,0.9)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(-s / 2, -s / 2, s, s);
+        ctx.restore();
+      }
     }
 
     // Highlighted match rim pulse
