@@ -518,23 +518,24 @@ function openTicketOverlay(isVictory) {
 async function shareTicket() {
   if (!engine) return;
   audio.playUiTap();
+  const url = 'https://commutack.cloud.run';
   const line =
     engine.mode === 'express'
-      ? `Express Line (${engine.stationIndex + 1}/12)`
+      ? `WA Express (${engine.stationIndex + 1}/12)`
       : engine.mode === 'daily'
       ? `Daily #${getDailySeed()}`
       : 'Zen Flow';
-  const text = `🚆 COMMUTE ATTACK · ${line}\nScore: ${engine.score.toLocaleString()} | Best Chain: ×${engine.bestCascade} | Cleared: ${engine.totalCleared}`;
+  const text = `🚆 COMMUTE ATTACK · ${line}\nScore: ${engine.score.toLocaleString()} | Best Chain: ×${engine.bestCascade} | Cleared: ${engine.totalCleared}\n${url}`;
   if (navigator.share) {
     try {
-      await navigator.share({ title: 'Commute Attack', text });
+      await navigator.share({ title: 'Commute Attack — WA Rail Express', text, url });
       return;
     } catch {}
   }
   try {
     await navigator.clipboard.writeText(text);
-    ui.btnShareTicket.textContent = 'Copied!';
-    setTimeout(() => (ui.btnShareTicket.textContent = 'Share Score'), 1600);
+    ui.btnShareTicket.textContent = 'COPIED!';
+    setTimeout(() => (ui.btnShareTicket.textContent = 'SHARE'), 1600);
   } catch {}
 }
 
